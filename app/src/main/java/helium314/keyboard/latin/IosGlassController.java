@@ -61,16 +61,16 @@ public final class IosGlassController {
         // devices without compositor blur. Derive the diffuse tint from the active app.
         final int alpha = liveBlur ? (dark ? 208 : 216) : 255;
         final int accent = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
-        final int tint = ColorUtils.blendARGB(base, accent, dark ? .17f : .40f);
+        final int tint = ColorUtils.blendARGB(base, accent, dark ? .22f : .67f);
         final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f);
         frost.setOrientation(GradientDrawable.Orientation.TL_BR);
         frost.setColors(new int[] {
                 ColorUtils.setAlphaComponent(tint, alpha),
-                ColorUtils.setAlphaComponent(base, alpha),
+                ColorUtils.setAlphaComponent(ColorUtils.blendARGB(base, accent, dark ? .04f : .31f), alpha),
                 ColorUtils.setAlphaComponent(edge, alpha)
         });
         frost.setStroke(Math.max(1, Math.round(dp(inputView, .5f))),
-                ColorUtils.setAlphaComponent(colors.get(ColorType.ACTION_KEY_BACKGROUND), 36));
+                ColorUtils.setAlphaComponent(colors.get(ColorType.ACTION_KEY_BACKGROUND), 65));
 
         final float radius = dp(inputView, PANEL_CORNER_RADIUS_DP);
         frost.setCornerRadii(new float[] {

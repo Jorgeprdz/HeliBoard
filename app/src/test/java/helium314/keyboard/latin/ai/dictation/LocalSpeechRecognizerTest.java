@@ -13,6 +13,10 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=36)
 public class LocalSpeechRecognizerTest {
+ @Test public void automaticModePrefersInstalledSpanishWithoutRequiringEnglish() {
+  assertEquals(Arrays.asList("es-US"), LocalSpeechRecognizer.preferredLocales(Arrays.asList("en-US","es-US")));
+  assertEquals(Arrays.asList("es-MX","es-ES"), LocalSpeechRecognizer.preferredLocales(Arrays.asList("es_ES","es-MX")));
+ }
  @Test public void partialCallbackPublishesPreviewAndStopsAfterFinal(){
   org.robolectric.shadows.ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
   java.util.List<String> partials=new java.util.ArrayList<>();

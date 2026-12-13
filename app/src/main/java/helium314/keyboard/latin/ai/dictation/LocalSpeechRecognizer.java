@@ -9,6 +9,10 @@ public final class LocalSpeechRecognizer implements AutoCloseable,RecognitionLis
   default void partial(String text){}
   default void ready(){}
  }
+ private boolean pendingSupport;
+ private boolean ready;
+ private final ArrayDeque<String> alternatives = new ArrayDeque<>();
+ private List<String> hints = Collections.emptyList();
  private SpeechRecognizer recognizer;private final Callback callback;private final Handler main=new Handler(Looper.getMainLooper());
  private final Runnable deadline=()->failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT);
  public LocalSpeechRecognizer(Context context,Callback callback){this.callback=callback;
@@ -16,8 +20,48 @@ public final class LocalSpeechRecognizer implements AutoCloseable,RecognitionLis
   recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(context);recognizer.setRecognitionListener(this);
  }
  public void start(String language){start(language,Collections.emptyList());}
- public void start(String language,List<String> vocabulary){Intent intent=buildIntent(language,vocabulary,Build.VERSION.SDK_INT);
-  recognizer.startListening(intent);main.postDelayed(deadline,120000);
+ public void start(String language,List<String> vocabulary) {
+  hints = new ArrayList<>(vocabulary);
+  main.postDelayed(deadline,120000);
+  if (!"auto".equals(language) || Build.VERSION.SDK_INT < 33) {
+   listen(language);
+   return;
+  }
+  pendingSupport = true;
+  main.postDelayed(supportTimeout, 900);
+  try {
+   recognizer.checkRecognitionSupport(buildIntent("es-MX", hints, Build.VERSION.SDK_INT),
+     main::post, new RecognitionSupportCallback() {
+      public void onSupportResult(RecognitionSupport support) {
+       select(support.getInstalledOnDeviceLanguages());
+      }
+      public void onError(int error) { select(Collections.emptyList()); }
+     });
+  } catch (RuntimeException unsupported) { select(Collections.emptyList()); }
+ }
+ private final Runnable supportTimeout = () -> select(Collections.emptyList());
+ static List<String> preferredLocales(List<String> installed) {
+  LinkedHashSet<String> spanish = new LinkedHashSet<>();
+  for (String country : Arrays.asList("es-MX", "es-US", "es-ES", "es"))
+   for (String tag : installed)
+    if (country.equalsIgnoreCase(tag.replace('_','-'))) spanish.add(country);
+  for (String tag : installed)
+   if (tag.toLowerCase(Locale.ROOT).startsWith("es-")) spanish.add(tag);
+  if (spanish.isEmpty()) spanish.addAll(Arrays.asList("es-MX","es-US","es-ES"));
+  return new ArrayList<>(spanish);
+ }
+ private void select(List<String> installed) {
+  if (!pendingSupport || recognizer == null) return;
+  pendingSupport = false;
+  main.removeCallbacks(supportTimeout);
+  alternatives.addAll(preferredLocales(installed));
+  boolean bilingual = installed.contains("es-MX") && installed.contains("en-US");
+  listen(bilingual ? "auto" : alternatives.removeFirst());
+ }
+ private void listen(String language) {
+  if (recognizer == null) return;
+  try { recognizer.startListening(buildIntent(language,hints,Build.VERSION.SDK_INT)); }
+  catch (RuntimeException unavailable) { failed(SpeechRecognizer.ERROR_CLIENT); }
  }
  static Intent buildIntent(String language,List<String> vocabulary,int sdk){Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
   intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -42,16 +86,29 @@ public final class LocalSpeechRecognizer implements AutoCloseable,RecognitionLis
    case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "El servicio de voz está ocupado.";
    case SpeechRecognizer.ERROR_AUDIO: return "No se pudo leer el micrófono.";
    case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "Revisa el permiso del micrófono.";
-   case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: return "Descarga el idioma para dictar sin conexión.";
-   case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED: return "El motor local no admite este idioma.";
+   case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: return "Descarga el idioma";
+   case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED: return "Idioma no admitido";
    default: return "Reconocimiento local no disponible ("+code+").";
   }
  }
- public void stop(){if(recognizer!=null)recognizer.stopListening();}
+ public void stop(){
+  alternatives.clear();
+  if (pendingSupport) { failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); return; }
+  if(recognizer!=null)recognizer.stopListening();
+ }
  private void failed(int code){close();callback.failed(code);}
- @Override public void close(){main.removeCallbacks(deadline);if(recognizer!=null){SpeechRecognizer old=recognizer;recognizer=null;old.cancel();old.destroy();}}
- public void onReadyForSpeech(Bundle params){if(recognizer!=null)callback.ready();}public void onBeginningOfSpeech(){}public void onRmsChanged(float rms){}public void onBufferReceived(byte[] buffer){}public void onEndOfSpeech(){}
- public void onError(int error){if(recognizer!=null)failed(error);}
+ @Override public void close(){pendingSupport=false;main.removeCallbacks(supportTimeout);main.removeCallbacks(deadline);if(recognizer!=null){SpeechRecognizer old=recognizer;recognizer=null;old.cancel();old.destroy();}}
+ public void onReadyForSpeech(Bundle params){if(recognizer!=null){ready=true;alternatives.clear();callback.ready();}}public void onBeginningOfSpeech(){}public void onRmsChanged(float rms){}public void onBufferReceived(byte[] buffer){}public void onEndOfSpeech(){}
+ public void onError(int error){
+  if (recognizer == null) return;
+  if (!ready && !alternatives.isEmpty() && (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+          || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)) {
+   String next = alternatives.removeFirst();
+   main.post(() -> listen(next));
+   return;
+  }
+  failed(error);
+ }
  public void onResults(Bundle results){if(recognizer==null)return;ArrayList<String> values=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);close();if(values==null||values.isEmpty())callback.failed(SpeechRecognizer.ERROR_NO_MATCH);else callback.transcript(values.get(0));}
  public void onPartialResults(Bundle results){
   if(recognizer==null||results==null)return;

@@ -33,7 +33,6 @@ import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardTypeface
-import helium314.keyboard.latin.ai.AiSettingsActivity
 import helium314.keyboard.latin.ai.SuggestionStripArbiter
 import helium314.keyboard.latin.utils.getCustomKeyCode
 import helium314.keyboard.latin.utils.getCustomLongpressKeyCode
@@ -420,7 +419,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     private fun usesAiAccess(pinned: Boolean) = SuggestionStripArbiter.usesAiAccess(
-        AiSettingsActivity.isEnabled(context), pinned,
+        // Local tools remain accessible independently of Gemini network consent.
+        true, pinned,
         getCustomKeyCode(ToolbarKey.CLIPBOARD, context.prefs()) != null,
         getCustomLongpressKeyCode(ToolbarKey.CLIPBOARD, context.prefs()) != null)
 
