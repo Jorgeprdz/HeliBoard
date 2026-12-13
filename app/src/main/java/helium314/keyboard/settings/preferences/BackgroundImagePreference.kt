@@ -51,7 +51,7 @@ private fun GlassControls() {
         name = "Transparencia del fondo",
         key = IosGlassPreferences.PREF_TRANSPARENCY,
         default = IosGlassPreferences.DEFAULT_TRANSPARENCY,
-        range = 0f..40f, stepSize = 1,
+        range = 0f..IosGlassPreferences.MAX_TRANSPARENCY.toFloat(), stepSize = 1,
         description = { if (it == 0) "Opaco" else "$it%" }
     ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     SliderPreference(

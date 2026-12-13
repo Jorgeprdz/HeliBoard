@@ -21,12 +21,13 @@ public final class SmartDictationController implements AutoCloseable {
     }
     private final LatinIME ime;private final Host host;private final DictationSession lease=new DictationSession();
     private final AiSessionCoordinator worker=new AiSessionCoordinator(action->new Handler(Looper.getMainLooper()).post(action));
+    private String recordingEngine;
     private RamblrAudioCapture capture;private DictationPanel panel;private File audio;private long ticket;private EditorSnapshot base;private String draft="";private boolean editing;
     public SmartDictationController(LatinIME ime,Host host){this.ime=ime;this.host=host;}
     public boolean active(){return panel!=null;}
     public void editorChanged(){if(panel!=null&&base!=null&&!base.matches(host.capture()))cancel();}
     public void start(boolean edit){
-        cancel();editing=edit;base=host.capture();draft="";
+        cancel();recordingEngine=AiSettingsActivity.engine(ime);editing=edit;base=host.capture();draft="";
         panel=new DictationPanel(ime,new DictationPanel.Actions(){
             public void finish(){finishCapture();}public void cancel(){SmartDictationController.this.cancel();}
             public void literal(){SmartDictationController.this.cancel();host.literal();}
@@ -35,7 +36,7 @@ public final class SmartDictationController implements AutoCloseable {
         });host.mount(panel);
         if(host.protectedField()||base==null){error("El dictado no está disponible en este campo.");return;}
         if(!AiSettingsActivity.voiceNetworkAllowed(ime)){error("Activa el dictado inteligente y su permiso de red en Ajustes.");return;}
-        if(AiSettingsActivity.readKey(ime).isEmpty()||AiSettingsActivity.readModel(ime).isEmpty()){error("Configura la clave y comprueba la conexión de Gemini en Ajustes.");return;}
+        if(AiSettingsActivity.readKey(ime).isEmpty()||AiSettingsActivity.readModel(ime).isEmpty()){error("Configura la clave y comprueba la conexión de IA en Ajustes.");return;}
         if(editing){
             if(base.hasSelection())draft=base.original.toString();
             else {
@@ -69,9 +70,10 @@ public final class SmartDictationController implements AutoCloseable {
             else panel.listening(editing);
         }catch(RuntimeException failure){error("No se pudo iniciar el micrófono.");}
     }
-    private boolean valid(){return panel!=null&&base!=null&&!host.protectedField()&&AiSettingsActivity.voiceNetworkAllowed(ime)&&base.matches(host.capture());}
+    private boolean valid(){return panel!=null&&base!=null&&!host.protectedField()&&recordingEngine.equals(AiSettingsActivity.engine(ime))&&AiSettingsActivity.voiceNetworkAllowed(ime)&&base.matches(host.capture());}
     private void finishCapture(){if(panel!=null&&capture!=null&&lease.stop(ticket)){panel.processing();capture.stop();}}
     private void transcribe(long token,File file){
+        final String engine=recordingEngine;
         final EditorSnapshot expected=base;final boolean edit=editing;final String source=draft;
         final String key=AiSettingsActivity.readKey(ime),model=AiSettingsActivity.readModel(ime);
         AtomicReference<GeminiProvider.VoiceResult> response=new AtomicReference<>();
@@ -81,7 +83,7 @@ public final class SmartDictationController implements AutoCloseable {
                 ByteArrayOutputStream wav=new ByteArrayOutputStream((int)length+44);wav.write(helium314.keyboard.latin.ai.dictation.ramblr.WavWriter.INSTANCE.header(length,16000,1,16));
                 try(InputStream in=new FileInputStream(file)){byte[] buffer=new byte[8192];int count;while((count=in.read(buffer))!=-1){if(cancel.cancelled())throw new java.util.concurrent.CancellationException();wav.write(buffer,0,count);if(wav.size()>3840044)throw new IOException("Audio limit");}}
                 String encoded=android.util.Base64.encodeToString(wav.toByteArray(),android.util.Base64.NO_WRAP);
-                response.set(new GeminiProvider().transcribeSmartWav(key,model,encoded,AiSettingsActivity.readVocabulary(ime).toArray(new String[0]),edit,source,new GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled();}public void onCancel(Runnable action){cancel.onCancel(action);}}));
+                response.set(new GeminiProvider().transcribeSmartWav(key,model,encoded,AiSettingsActivity.readVocabulary(ime).toArray(new String[0]),edit,source,new GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled()||!engine.equals(AiSettingsActivity.engine(ime))||!AiSettingsActivity.voiceNetworkAllowed(ime);}public void onCancel(Runnable action){cancel.onCancel(action);}}));
                 return "";
             }finally{file.delete();}
         },(unused,failure)->{

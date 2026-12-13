@@ -25,6 +25,19 @@ changed = subprocess.check_output([
 ], cwd=ROOT, text=True).splitlines()
 # User authorized One UI 8 for secondary menus on 2026-11-07. Only NEW scoped
 # menu resources are exempt; approved typing resources/renderers remain immutable.
+# Private AI settings must have identical backup exclusions for both engines.
+# Permit only exact duplicates of the original exclusions with Groq's file name.
+for resource in ("xml/ai_backup_rules.xml", "xml-v24/ai_backup_rules.xml", "xml/ai_data_extraction_rules.xml"):
+    name = "app/src/main/res/" + resource
+    original = subprocess.check_output(["git", "show", BASE + ":" + name], cwd=ROOT, text=True)
+    expected = "".join(line + (line.replace("keyboard_ai_private.xml", "keyboard_ai_private_Groq.xml")
+        if "keyboard_ai_private.xml" in line else "") for line in original.splitlines(True))
+    assert (ROOT / name).read_text() == expected, name
+    changed.remove(name)
+name = "app/src/main/res/values/strings-ai.xml"
+original = subprocess.check_output(["git", "show", BASE + ":" + name], cwd=ROOT, text=True)
+assert (ROOT / name).read_text() == original.replace("Tactic Keyboard · Gemini and dictation", "Asistente IA")
+changed.remove(name)
 assert set(changed) <= {
     "app/src/main/res/xml/gif_provider_paths.xml",
     "app/src/main/res/values/oneui_menu.xml",

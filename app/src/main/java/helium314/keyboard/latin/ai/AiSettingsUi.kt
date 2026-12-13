@@ -81,20 +81,28 @@ object AiSettingsUi {
         }
         // Observe preference updates without copying encrypted credentials into composition.
         val current = revision.let { prefs }
+        val engine = AiSettingsActivity.engine(activity)
+        val cloud = AiSettingsActivity.cloud(activity)
+        var picker by remember { mutableStateOf(false) }
+        DisposableEffect(cloud) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> revision++ }
+            cloud.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { cloud.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
         val section = activity.intent.getStringExtra("section") ?: "gemini"
         val title = when (section) {
-            "advanced" -> "Gemini · Avanzado"
+            "advanced" -> "Asistente IA · Avanzado"
             "voice" -> "Dictado"
             "privacy" -> "Privacidad y datos"
-            else -> "Gemini"
+            else -> "Asistente IA"
         }
-        var status by remember { mutableStateOf(when (section) {
-            "advanced" -> "El modelo se elige automáticamente al comprobar la conexión."
+        var status by remember(engine) { mutableStateOf(when (section) {
+            "advanced" -> if (engine == "Groq") "Modelo fijo GPT-OSS 20B" else "El modelo se elige automáticamente al comprobar la conexión."
             "voice" -> "Hasta 32 términos. No introduzcas datos sensibles."
             "privacy" -> "Estas exclusiones se comparten entre las funciones de asistencia."
             else -> "Estado: ${AiSettingsActivity.automaticStatus(activity)}"
         }) }
-        var key by remember { mutableStateOf("") }
+        var key by remember(engine) { mutableStateOf("") }
         var model by remember { mutableStateOf(current.getString("model_override", "") ?: "") }
         var vocabulary by remember { mutableStateOf(current.getString("dictation_vocabulary", "") ?: "") }
         var excluded by remember { mutableStateOf(current.getString("excluded_apps", "") ?: "") }
@@ -105,33 +113,41 @@ object AiSettingsUi {
         SearchScreen<Unit>(onClickBack = activity::finish, title = { Text(title) },
             filteredItems = { emptyList() }, itemContent = {}, icon = {}) {
             Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(bottom = 16.dp)) {
-                when (section) {
+                if (section == "gemini" || section == "advanced") {
+                    Action("Proveedor · $engine", "Local, Gemini o Groq") { picker = true }
+                    if (engine == "Groq") Info("GPT-OSS 20B para escritura y Whisper Turbo para dictado. La comprobación envía solo «hola».")
+                }
+                if (engine == "Local" && section in listOf("gemini", "advanced")) {
+                    Info("Sin envíos de IA a la nube. Se conservan las claves y los permisos de cada proveedor.")
+                    Action("Dictado") { activity.openSection("voice") }
+                    Action("Privacidad y datos") { activity.openSection("privacy") }
+                } else when (section) {
                     "advanced" -> {
-                        Toggle("Permitir acciones manuales con Google",
+                        Toggle("Permitir acciones manuales con $engine",
                             "Autoriza enviar el texto que elijas para corregir, reformular o traducir. No activa la corrección automática ni el dictado de nube.",
                             AiSettingsActivity.networkAllowed(activity)) { on ->
-                            current.edit().putBoolean("enabled", on || current.getBoolean("automatic_gemini", false))
+                            cloud.edit().putBoolean("enabled", on || cloud.getBoolean("automatic_gemini", false))
                                 .putBoolean("network_consent", on).apply()
                         }
-                        Field("Modelo opcional", model, { model = it }, "Vacío: elegir automáticamente")
+                        if (engine == "Gemini") Field("Modelo opcional", model, { model = it }, "Vacío: elegir automáticamente")
                         Info(status)
-                        Action("Guardar y comprobar modelo") {
+                        if (engine == "Gemini") Action("Guardar y comprobar modelo") {
                             activity.checkConnection("", model, true) { status = it }
                         }
                         Action("Borrar clave", "Se conserva la escritura local y tus diccionarios") { clear = true }
                     }
                     "voice" -> {
-                        Toggle("Dictado desde el micrófono del teclado", "Usa el motor del dispositivo salvo que autorices Gemini.",
+                        Toggle("Dictado desde el micrófono del teclado", "Usa el motor del dispositivo salvo que autorices la nube.",
                             AiSettingsActivity.dictationEnabled(activity)) { current.edit().putBoolean("dictation", it).apply() }
                         Toggle("Pulir dictado local", "Quita vacilaciones iniciales, reconoce rectificaciones sencillas de días y números y puntúa al empezar un texto. Desactívalo para dictar literalmente.",
                             AiSettingsActivity.polishLocal(activity)) { current.edit().putBoolean("polish_local", it).apply() }
-                        Toggle("Dictado inteligente con Gemini",
-                            "Activarlo autoriza enviar a Google el audio que grabes desde el micrófono para obtener texto limpio. La edición por voz también envía el texto que elijas editar. No activa la revisión automática y puede consumir cuota.",
-                            AiSettingsActivity.intelligentDictation(activity) && current.getBoolean("voice_network_consent", false)) { on ->
-                            current.edit().putString("dictation_mode", if (on) "intelligent" else "literal")
+                        if (engine != "Local") Toggle("Dictado inteligente con $engine",
+                            "Activarlo autoriza enviar a $engine el audio que grabes desde el micrófono para obtener texto limpio. La edición por voz también envía el texto que elijas editar. No activa la revisión automática y puede consumir cuota.",
+                            AiSettingsActivity.intelligentDictation(activity) && cloud.getBoolean("voice_network_consent", false)) { on ->
+                            cloud.edit().putString("dictation_mode", if (on) "intelligent" else "literal")
                                 .putBoolean("voice_network_consent", on).apply()
                         }
-                        Action("Configurar conexión de Gemini") { activity.openSection("gemini") }
+                        Action("Configurar conexión de IA") { activity.openSection("gemini") }
                         val names = mapOf("auto" to "Automático si el motor lo admite", "es-MX" to "Español México", "en-US" to "English US")
                         Action("Idioma del dictado local", names[language]) { languages = true }
                         Field("Vocabulario opcional", vocabulary, { vocabulary = it }, "Nombres y términos")
@@ -151,7 +167,7 @@ object AiSettingsUi {
                             AiSettingsActivity.typingEnabled(activity)) { current.edit().putBoolean("intelligent_typing", it).apply() }
                         Toggle("Personalización local de sugerencias", "Aprendizaje opcional de tu escritura en el dispositivo.",
                             current.getBoolean("personal_style_consent", false)) { current.edit().putBoolean("personal_style_consent", it).apply() }
-                        Info("Gemini solo usa la red para las funciones que autorices. Los campos protegidos y aplicaciones excluidas quedan fuera.")
+                        Info("La IA solo usa la red para las funciones que autorices. Los campos protegidos y aplicaciones excluidas quedan fuera.")
                         Field("Aplicaciones excluidas", excluded, { excluded = it }, "Paquetes separados por coma")
                         Info(status)
                         Action("Guardar exclusiones") {
@@ -164,10 +180,10 @@ object AiSettingsUi {
                     }
                     else -> {
                         Info("Asistencia opcional. La escritura y corrección local no necesitan conexión.")
-                        Toggle("Corrección automática con Gemini",
-                            "Activarlo autoriza enviar fragmentos del campo actual a Google durante las pausas. Conserva intención y tono; retroceso deshace. Se excluyen contraseñas, incógnito y aplicaciones protegidas.",
-                            current.getBoolean("automatic_gemini", false)) { on ->
-                            current.edit().putBoolean("automatic_gemini", on).putBoolean("enabled", true).apply()
+                        Toggle("Corrección automática con $engine",
+                            "Activarlo autoriza enviar fragmentos del campo actual a $engine durante las pausas. Conserva intención y tono; retroceso deshace. Se excluyen contraseñas, incógnito y aplicaciones protegidas.",
+                            cloud.getBoolean("automatic_gemini", false)) { on ->
+                            cloud.edit().putBoolean("automatic_gemini", on).putBoolean("enabled", true).apply()
                             if (!on) { AiSettingsActivity.setAutomaticStatus(activity, "Desactivado"); status = "Desactivado" }
                         }
                         Info(status)
@@ -178,20 +194,24 @@ object AiSettingsUi {
                             if (key.isBlank() || AiConnectionStatus.validKey(key.trim())) key = ""
                             activity.checkConnection(submitted, "", false) { status = it }
                         }
-                        Action("Opciones avanzadas de Gemini", "Permiso manual y modelo opcional") { activity.openSection("advanced") }
+                        Action("Opciones avanzadas de $engine", "Permiso manual y gestión de clave") { activity.openSection("advanced") }
                         Action("Dictado", "Literal o inteligente, con autorización independiente") { activity.openSection("voice") }
                         Action("Privacidad y datos", "Exclusiones, aprendizaje y respaldo") { activity.openSection("privacy") }
                     }
                 }
             }
         }
+        if (picker) ListPickerDialog(onDismissRequest = { picker = false },
+            items = listOf("Local", "Gemini", "Groq"), selectedItem = engine,
+            onItemSelected = { key = ""; activity.selectEngine(it); picker = false },
+            title = { Text("Proveedor de IA") }, getItemName = { it })
         if (languages) ListPickerDialog(onDismissRequest = { languages = false },
             items = listOf("auto", "es-MX", "en-US"), selectedItem = language,
             onItemSelected = { language = it; languages = false },
             title = { Text("Idioma del dictado local") },
             getItemName = { TextName -> when (TextName) { "es-MX" -> "Español México"; "en-US" -> "English US"; else -> "Automático si el motor lo admite" } })
         if (clear) ConfirmationDialog(onDismissRequest = { clear = false },
-            title = { Text(if (section == "advanced") "¿Borrar la clave de Gemini?" else "¿Borrar aprendizaje local?") },
+            title = { Text(if (section == "advanced") "¿Borrar la clave de $engine?" else "¿Borrar aprendizaje local?") },
             content = { Text(if (section == "advanced") "La escritura local y tus diccionarios se conservan." else "El diccionario personal manual se conserva.") },
             confirmButtonText = "Borrar", onConfirmed = {
                 if (section == "advanced") { activity.clearSavedKey(); status = "Clave eliminada. La escritura local sigue disponible." }

@@ -33,15 +33,17 @@ public final class AiKeyboardAssistant {
     private void cancelAutomaticGemini() {
         main.removeCallbacks(automaticDebounce); automaticGate.invalidate(); automaticGemini.cancel();
     }
+    private String scheduledEngine = "";
     private void scheduleAutomaticGemini() {
         if(!AiSettingsActivity.automaticNetworkAllowed(ime)||typingProtected()||ime.hasAiComposition())return;
+        scheduledEngine = AiSettingsActivity.engine(ime);
         automaticGate.boundary(android.os.SystemClock.elapsedRealtime());
         main.removeCallbacks(automaticDebounce);
         main.postDelayed(automaticDebounce,automaticGate.delay(android.os.SystemClock.elapsedRealtime()));
     }
     private void runAutomaticGemini() {
         long now=android.os.SystemClock.elapsedRealtime();
-        if(!automaticGate.ready(now)||now<automaticRetryAfter||!AiSettingsActivity.automaticNetworkAllowed(ime)
+        if(!scheduledEngine.equals(AiSettingsActivity.engine(ime))||!automaticGate.ready(now)||now<automaticRetryAfter||!AiSettingsActivity.automaticNetworkAllowed(ime)
             ||typingProtected()||ime.hasAiComposition()||(strip!=null&&strip.isAiActive()))return;
         EditorSnapshot base=capture();
         if(base==null||base.start!=base.end||ime.getAiInputConnection().hasSlowInputConnection())return;
@@ -51,6 +53,7 @@ public final class AiKeyboardAssistant {
         if(!Character.isWhitespace(source.charAt(source.length()-1))&&".!?;:,".indexOf(source.charAt(source.length()-1))<0)return;
         source=AutomaticCorrectionPolicy.context(source,base.start);
         if(source.trim().length()<3||SensitiveInputPolicy.sensitiveText(source))return;
+        final String engine=scheduledEngine;
         final String text=source,key=AiSettingsActivity.readKey(ime),model=AiSettingsActivity.readModel(ime);
         if(key.isEmpty()||model.isEmpty()){AiSettingsActivity.setAutomaticStatus(ime,"Configura la clave una vez y pulsa Guardar y conectar");return;}
         automaticGate.started(now);
@@ -61,7 +64,7 @@ public final class AiKeyboardAssistant {
                 new helium314.keyboard.latin.ai.provider.GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled();}public void onCancel(Runnable action){cancel.onCancel(action);}});
             complete[0]=result.complete;return result.text;
         },(value,error)->{
-            if(!AiSettingsActivity.automaticNetworkAllowed(ime)||typingProtected()||ime.hasAiComposition()||!base.matches(capture()))return;
+            if(!engine.equals(AiSettingsActivity.engine(ime))||!AiSettingsActivity.automaticNetworkAllowed(ime)||typingProtected()||ime.hasAiComposition()||!base.matches(capture()))return;
             CharSequence latest=ime.getAiInputConnection().getTextBeforeCursor(text.length(),0);
             if(latest==null||!text.contentEquals(latest))return;
             if(error!=null){
@@ -793,7 +796,7 @@ public final class AiKeyboardAssistant {
                 return Objects.equals(before==null?null:before.toString(),currentBefore==null?null:currentBefore.toString())
                     &&Objects.equals(selectedText==null?null:selectedText.toString(),currentSelected==null?null:currentSelected.toString())?token:null;
             }
-            public boolean canUseNetwork(){return !typingProtected()&&(AiSettingsActivity.networkAllowed(ime)||AiSettingsActivity.automaticNetworkAllowed(ime));}
+            public boolean canUseNetwork(){return !typingProtected()&&AiSettingsActivity.networkAllowed(ime);}
             public boolean commitText(String text){
                 if(editorToken()!=token||privateField())return false;
                 EditorSnapshot current=capture();return current!=null&&finishAutomatic(current,text);
@@ -857,7 +860,7 @@ public final class AiKeyboardAssistant {
             show("IA no disponible en campos protegidos", "Cerrar");
             return;
         }
-        if(!AiSettingsActivity.isEnabled(ime)){show("Activa las acciones manuales en Gemini · Avanzado","Configurar","Cerrar");return;}
+        if(!AiSettingsActivity.isEnabled(ime)){show("Activa las acciones manuales en IA · Avanzado","Configurar","Cerrar");return;}
         if("Aplicar corrección".equals(action)){applyLocal();return;}
         if("Rechazar corrección".equals(action)){if(localCorrection!=null){
             personal.reject(localCorrection.original,localCorrection.replacement,typingLanguage());
@@ -879,10 +882,10 @@ public final class AiKeyboardAssistant {
         if ("Copiar resultado".equals(action)) {
             if(!review.result().isEmpty()){copy("Respuesta IA",review.result());show("Resultado copiado","Revisar resultado","Cancelar");}return;
         }
-        if(action.startsWith("Tono: ")){tone=action.substring(6);show("Enviar a Gemini","Cambiar tono","Cancelar");return;}
+        if(action.startsWith("Tono: ")){tone=action.substring(6);show("Enviar a IA","Cambiar tono","Cancelar");return;}
         if("Cambiar tono".equals(action)){show("Tono: Professional","Tono: Casual","Tono: Friendly","Tono: Formal","Tono: Direct","Tono: Concise","Tono: Persuasive","Tono: Consultative","Cancelar");return;}
         if("Español México".equals(action)||"English US".equals(action)){language="Español México".equals(action)?"es-MX":"en-US";requestGemini(pendingAction);return;}
-        if("Enviar a Gemini".equals(action)){if(operation(pendingAction)!=null)requestGemini(pendingAction);return;}
+        if("Enviar a IA".equals(action)){if(operation(pendingAction)!=null)requestGemini(pendingAction);return;}
         if (operation(action) != null) {
             pendingAction=action;
             if("Traducir".equals(action))show("Español México","English US","Cancelar");
@@ -915,14 +918,14 @@ public final class AiKeyboardAssistant {
         if(error instanceof helium314.keyboard.latin.ai.provider.GeminiProvider.ProviderException){
             helium314.keyboard.latin.ai.provider.GeminiProvider.ProviderException failure=(helium314.keyboard.latin.ai.provider.GeminiProvider.ProviderException)error;
             switch(failure.error){
-                case RATE_LIMITED:return "Cuota o límite de Gemini alcanzado; reintenta después";
+                case RATE_LIMITED:return "Cuota o límite de IA alcanzado; reintenta después";
                 case UNAUTHORIZED:case FORBIDDEN:case NO_KEY:return "Revisa la clave y sus permisos en Configurar";
                 case MODEL_UNAVAILABLE:return "Modelo no disponible; elige otro en Configurar";
                 case OFFLINE:return "Sin conexión; la escritura local sigue disponible";
-                case TIMEOUT:return "Gemini tardó demasiado; solicitud cancelada";
+                case TIMEOUT:return "IA tardó demasiado; solicitud cancelada";
                 case SAFETY_BLOCKED:return "El proveedor no devolvió un resultado utilizable";
-                case SENSITIVE_INPUT:return "Texto sensible: no se envía a Gemini";
-                default:return "Gemini no pudo completar la solicitud ("+failure.error+")";
+                case SENSITIVE_INPUT:return "Texto sensible: no se envía a IA";
+                default:return "IA no pudo completar la solicitud ("+failure.error+")";
             }
         }
         return "No fue posible procesar la solicitud";
@@ -944,7 +947,7 @@ public final class AiKeyboardAssistant {
         selectionStart = ime.getAiInputConnection().getExpectedSelectionStart();
         selectionEnd = ime.getAiInputConnection().getExpectedSelectionEnd();
         selected = text; proposed = "";
-        show("Gemini…", "Cancelar");
+        show("IA…", "Cancelar");
         final String model = AiSettingsActivity.readModel(ime);
         final String requestedTone=tone,requestedLanguage=language;
         final boolean[] complete = {false};

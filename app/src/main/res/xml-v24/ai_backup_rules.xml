@@ -2,5 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <full-backup-content>
     <exclude domain="sharedpref" path="keyboard_ai_private.xml" />
+    <exclude domain="sharedpref" path="keyboard_ai_private_Groq.xml" />
     <exclude domain="device_sharedpref" path="keyboard_ai_private.xml" />
+    <exclude domain="device_sharedpref" path="keyboard_ai_private_Groq.xml" />
 </full-backup-content>

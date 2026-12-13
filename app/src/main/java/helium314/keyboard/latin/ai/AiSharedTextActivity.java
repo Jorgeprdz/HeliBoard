@@ -16,12 +16,12 @@ public final class AiSharedTextActivity extends Activity {
   ScrollView scroll=new ScrollView(this);LinearLayout stack=new LinearLayout(this);stack.setOrientation(LinearLayout.VERTICAL);stack.setPadding(dp(20),dp(12),dp(20),dp(24));scroll.addView(stack);
   androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll,(v,insets)->{androidx.core.graphics.Insets bars=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});
   label(stack,"Texto seleccionado",26);TextView original=label(stack,source,16);original.setTextIsSelectable(true);original.setSaveEnabled(false);
-  status=label(stack,"Elige una acción. Se envía únicamente este texto a Google con tu autorización.",14);
+  status=label(stack,"Elige una acción. Se envía únicamente este texto al proveedor elegido con tu autorización.",14);
   button(stack,"Corregir",()->request(GeminiOperation.SPELLING));
   button(stack,"Reformular",()->request(GeminiOperation.REWRITE));
   label(stack,"Traducir a",15);language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"English US","Español México"}));stack.addView(language);
   button(stack,"Traducir",()->request(GeminiOperation.TRANSLATE));
-  button(stack,"Permisos de acciones con Gemini",()->startActivity(new Intent(this,AiSettingsActivity.class).putExtra("section","advanced")));
+  button(stack,"Permisos de acciones con IA",()->startActivity(new Intent(this,AiSettingsActivity.class).putExtra("section","advanced")));
   result=label(stack,"",16);result.setTextIsSelectable(true);result.setSaveEnabled(false);
   accept=button(stack,"Aceptar resultado y volver",()->{if(complete&&!proposed.isEmpty()&&ExplicitTextPolicy.mayReturn(getIntent().getAction(),getIntent().getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY,true))){setResult(RESULT_OK,new Intent().putExtra(Intent.EXTRA_PROCESS_TEXT,proposed));finish();}});accept.setEnabled(false);
   accept.setVisibility(ExplicitTextPolicy.mayReturn(action,getIntent().getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY,true))?android.view.View.VISIBLE:android.view.View.GONE);
@@ -30,10 +30,10 @@ public final class AiSharedTextActivity extends Activity {
   AiMenuTheme.resolveKeyboard(this).styleSurface(stack);setContentView(scroll);androidx.core.view.ViewCompat.requestApplyInsets(scroll);
  }
  private void request(GeminiOperation operation){
-  if(!AiSettingsActivity.networkAllowed(this)){status.setText("Autoriza las acciones manuales en Permisos de acciones con Gemini. No se ha enviado el texto.");return;}
+  if(!AiSettingsActivity.networkAllowed(this)){status.setText("Autoriza las acciones manuales en Permisos de acciones con IA. No se ha enviado el texto.");return;}
   String caller=getCallingPackage();if(caller!=null&&AiSettingsActivity.excludedApp(this,caller)){status.setText("Aplicación excluida.");return;}
-  if(SensitiveInputPolicy.sensitiveText(source)){status.setText("Texto sensible: no se envía a Google.");return;}
-  String key=AiSettingsActivity.readKey(this),model=AiSettingsActivity.readModel(this);if(key.isEmpty()||model.isEmpty()){status.setText("Configura la clave y comprueba la conexión en Gemini.");return;}
+  if(SensitiveInputPolicy.sensitiveText(source)){status.setText("Texto sensible: no se envía al proveedor elegido.");return;}
+  String key=AiSettingsActivity.readKey(this),model=AiSettingsActivity.readModel(this);if(key.isEmpty()||model.isEmpty()){status.setText("Configura la clave y comprueba la conexión en IA.");return;}
   final String destination=language.getSelectedItemPosition()==0?"en-US":"es-MX";
   complete=false;proposed="";accept.setEnabled(false);copyResult.setEnabled(false);result.setText("");status.setText("Procesando…");final boolean[] finished={false};
   jobs.submit(cancel->{GeminiProvider.Result response=new GeminiProvider().generate(key,model,operation,"",destination,source,new GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled();}public void onCancel(Runnable abort){cancel.onCancel(abort);}});finished[0]=response.complete;return response.text;},(value,error)->{

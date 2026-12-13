@@ -65,14 +65,29 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
     private static final String ALIAS = "heliboard_gemini_key_v1";
 
     public enum KeyState { NO_KEY, AVAILABLE, LOCKED, INVALIDATED }
-    public static boolean isEnabled(Context ctx) { return ctx.getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("enabled", false); }
-    public static boolean networkAllowed(Context ctx) { return isEnabled(ctx) && ctx.getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("network_consent", false); }
+    public static String engine(Context ctx) {
+        String selected = ctx.getSharedPreferences(PREF,MODE_PRIVATE).getString("engine","Gemini");
+        return "Gemini".equals(selected) || "Groq".equals(selected) ? selected : "Local";
+    }
+    private static boolean local(Context ctx) { return "Local".equals(engine(ctx)); }
+    private static String alias(Context ctx) { return "Groq".equals(engine(ctx)) ? "tactic_groq_key_v1" : ALIAS; }
+    public static SharedPreferences cloud(Context ctx) {
+        String selected = engine(ctx);
+        return ctx.getSharedPreferences("Gemini".equals(selected) ? PREF : PREF+"_"+selected,MODE_PRIVATE);
+    }
+    public void selectEngine(String value) {
+        if (value.equals(engine(this))) return;
+        discovery.cancel();
+        preferences().edit().putString("engine",value).apply();
+    }
+    public static boolean isEnabled(Context ctx) { return !local(ctx) && cloud(ctx).getBoolean("enabled", false); }
+    public static boolean networkAllowed(Context ctx) { return isEnabled(ctx) && cloud(ctx).getBoolean("network_consent", false); }
     /** Separate opt-in: manual tool permission never authorizes background text upload. */
     public static boolean automaticNetworkAllowed(Context ctx) {
-        return typingEnabled(ctx) && ctx.getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("automatic_gemini", false) && userUnlocked(ctx);
+        return !local(ctx) && typingEnabled(ctx) && cloud(ctx).getBoolean("automatic_gemini", false) && userUnlocked(ctx);
     }
-    public static String automaticStatus(Context ctx) { return ctx.getSharedPreferences(PREF,MODE_PRIVATE).getString("automatic_status", "Sin revisar todavía"); }
-    public static void setAutomaticStatus(Context ctx,String state) { ctx.getSharedPreferences(PREF,MODE_PRIVATE).edit().putString("automatic_status",state).apply(); }
+    public static String automaticStatus(Context ctx) { return cloud(ctx).getString("automatic_status", "Sin revisar todavía"); }
+    public static void setAutomaticStatus(Context ctx,String state) { cloud(ctx).edit().putString("automatic_status",state).apply(); }
     /** Balanced local typing is independent of optional Gemini/network consent. */
     public static boolean typingEnabled(Context ctx){return ctx.getSharedPreferences(PREF,MODE_PRIVATE).getBoolean("intelligent_typing",true);}
     public static boolean styleEnabled(Context ctx){return typingEnabled(ctx)&&ctx.getSharedPreferences(PREF,MODE_PRIVATE).getBoolean("personal_style_consent",false);}
@@ -116,15 +131,15 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
     }
     public static KeyState keyState(Context ctx) {
         if (!userUnlocked(ctx)) return KeyState.LOCKED;
-        if (ctx.getSharedPreferences(PREF, MODE_PRIVATE).getString("key", "").isEmpty()) return KeyState.NO_KEY;
+        if (cloud(ctx).getString("key", "").isEmpty()) return KeyState.NO_KEY;
         return readKey(ctx).isEmpty() ? KeyState.INVALIDATED : KeyState.AVAILABLE;
     }
     public static String readModel(Context ctx) {
-        return ctx.getSharedPreferences(PREF, MODE_PRIVATE).getString("model", "");
+        return local(ctx) ? "" : cloud(ctx).getString("model", "");
     }
     public static String readKey(Context ctx) {
-        if (Build.VERSION.SDK_INT < 23 || !userUnlocked(ctx)) return "";
-        SharedPreferences prefs = ctx.getSharedPreferences(PREF, MODE_PRIVATE);
+        if (local(ctx) || Build.VERSION.SDK_INT < 23 || !userUnlocked(ctx)) return "";
+        SharedPreferences prefs = cloud(ctx);
         try {
             String data = prefs.getString("key", "");
             if (data == null || data.isEmpty()) return "";
@@ -132,23 +147,23 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
             if (parts.length != 2) return "";
             KeyStore store = KeyStore.getInstance("AndroidKeyStore");
             store.load(null);
-            SecretKey secret = ((KeyStore.SecretKeyEntry) store.getEntry(ALIAS, null)).getSecretKey();
+            SecretKey secret = ((KeyStore.SecretKeyEntry) store.getEntry(alias(ctx), null)).getSecretKey();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, secret, new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
             return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception ignored) { return ""; }
     }
     private static boolean saveKey(Context ctx, String key) {
-        if (Build.VERSION.SDK_INT < 23 || !userUnlocked(ctx)) return false;
+        if (local(ctx) || Build.VERSION.SDK_INT < 23 || !userUnlocked(ctx)) return false;
         try {
             KeyStore store = KeyStore.getInstance("AndroidKeyStore");
             store.load(null);
             SecretKey secret;
-            if (store.containsAlias(ALIAS))
-                secret = ((KeyStore.SecretKeyEntry) store.getEntry(ALIAS, null)).getSecretKey();
+            if (store.containsAlias(alias(ctx)))
+                secret = ((KeyStore.SecretKeyEntry) store.getEntry(alias(ctx), null)).getSecretKey();
             else {
                 KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-                generator.init(new KeyGenParameterSpec.Builder(ALIAS,
+                generator.init(new KeyGenParameterSpec.Builder(alias(ctx),
                     KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
@@ -158,7 +173,7 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
             cipher.init(Cipher.ENCRYPT_MODE, secret);
             String packed = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":" +
                 Base64.encodeToString(cipher.doFinal(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)), Base64.NO_WRAP);
-            ctx.getSharedPreferences(PREF, MODE_PRIVATE).edit().putString("key", packed).apply();
+            cloud(ctx).edit().putString("key", packed).apply();
             return true;
         } catch (Exception ignored) { return false; }
     }
@@ -166,8 +181,8 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
     public static boolean polishLocal(Context ctx) {
         return ctx.getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("polish_local", true);
     }
-    public static boolean intelligentDictation(Context ctx){return "intelligent".equals(ctx.getSharedPreferences(PREF,MODE_PRIVATE).getString("dictation_mode","literal"));}
-    public static boolean voiceNetworkAllowed(Context ctx){return dictationEnabled(ctx)&&intelligentDictation(ctx)&&userUnlocked(ctx)&&ctx.getSharedPreferences(PREF,MODE_PRIVATE).getBoolean("voice_network_consent",false);}
+    public static boolean intelligentDictation(Context ctx){return !local(ctx) && "intelligent".equals(cloud(ctx).getString("dictation_mode","literal"));}
+    public static boolean voiceNetworkAllowed(Context ctx){return dictationEnabled(ctx)&&intelligentDictation(ctx)&&userUnlocked(ctx)&&cloud(ctx).getBoolean("voice_network_consent",false);}
     private SharedPreferences preferences(){return getSharedPreferences(PREF,MODE_PRIVATE);}
     public SharedPreferences uiPreferences(){return preferences();}
     public interface ConnectionState { void update(String message); }
@@ -178,8 +193,10 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
         AiSettingsUi.install(this);
     }
     public void clearSavedKey(){
-        preferences().edit().remove("key").remove("model").putBoolean("automatic_gemini",false).putBoolean("voice_network_consent",false).apply();
-        if(Build.VERSION.SDK_INT>=23)try{KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);store.deleteEntry(ALIAS);}catch(Exception ignored){}
+        if (local(this)) return;
+        discovery.cancel();
+        cloud(this).edit().putBoolean("network_consent",false).remove("key").remove("model").putBoolean("automatic_gemini",false).putBoolean("voice_network_consent",false).apply();
+        if(Build.VERSION.SDK_INT>=23)try{KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);store.deleteEntry(alias(this));}catch(Exception ignored){}
         setAutomaticStatus(this,"Sin clave");
     }
     public String saveVoiceOptions(String language,String vocabulary){
@@ -191,16 +208,18 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
         }catch(IllegalArgumentException bad){return "Usa hasta 32 términos de 48 caracteres, sin datos sensibles.";}
     }
     public void checkConnection(String rawKey,String rawModel,boolean updateModel,ConnectionState status){
+        if (local(this)) { status.update("Modo local sin conexión."); return; }
+        final String selected = engine(this);
+        final boolean groq = "Groq".equals(selected);
         final String token=rawKey==null?"":rawKey.trim();
-        final String override=updateModel?(rawModel==null?"":rawModel.trim()):preferences().getString("model_override","");
+        final String override=groq?"":updateModel?(rawModel==null?"":rawModel.trim()):preferences().getString("model_override","");
         // Validate all input before replacing an existing credential.
-        if(!token.isEmpty()&&!AiConnectionStatus.validKey(token)){status.update(AiConnectionStatus.explain("INVALID_REQUEST"));return;}
+        if(!token.isEmpty()&&(!AiConnectionStatus.validKey(token) || groq != token.startsWith("gsk_"))){status.update(AiConnectionStatus.explain("INVALID_REQUEST"));return;}
         if(!override.isEmpty()&&!override.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")){status.update("Modelo inválido. Deja el campo vacío para selección automática.");return;}
-        if(!token.isEmpty()&&!saveKey(this,token)){status.update("No se pudo cifrar la clave. Desbloquea el dispositivo y prueba otra vez.");return;}
-        if(updateModel)preferences().edit().putString("model_override",override).apply();
-        final String saved=readKey(this);if(saved.isEmpty()){status.update(AiConnectionStatus.explain("NO_KEY"));return;}
+        final String saved=token.isEmpty()?readKey(this):token;
+        if(saved.isEmpty()){status.update(AiConnectionStatus.explain("NO_KEY"));return;}
         if(!AiConnectionStatus.validKey(saved)){
-            String message="La clave guardada tiene un formato inválido. Vuelve a pegar únicamente la clave de Gemini.";
+            String message="La clave guardada tiene un formato inválido. Vuelve a pegar únicamente la clave del proveedor.";
             setAutomaticStatus(this,message);status.update(message);return;
         }
         // This button explicitly authorizes a fixed non-personal connection check only.
@@ -209,14 +228,16 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
         discovery.submit(cancel->{
             helium314.keyboard.latin.ai.provider.GeminiProvider provider=new helium314.keyboard.latin.ai.provider.GeminiProvider();
             helium314.keyboard.latin.ai.provider.GeminiProvider.Cancellation scope=new helium314.keyboard.latin.ai.provider.GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled();}public void onCancel(Runnable action){cancel.onCancel(action);}};
-            String chosen=override.isEmpty()?GeminiModelChoice.choose(provider.listModels(saved,scope)):override;
+            String chosen=groq?helium314.keyboard.latin.ai.provider.GeminiProvider.GROQ:override.isEmpty()?GeminiModelChoice.choose(provider.listModels(saved,scope)):override;
             if(chosen.isEmpty())throw new IllegalStateException("No model");
             if(!provider.generate(saved,chosen,helium314.keyboard.latin.ai.provider.GeminiOperation.SPELLING,"",null,"hola",scope).complete)throw new IllegalStateException("Incomplete check");
             return chosen;
         },(chosen,error)->{
-            if(isFinishing()||isDestroyed())return;
+            if(isFinishing()||isDestroyed()||!selected.equals(engine(this)))return;
             if(error!=null){String reason=error instanceof helium314.keyboard.latin.ai.provider.GeminiProvider.ProviderException?((helium314.keyboard.latin.ai.provider.GeminiProvider.ProviderException)error).error.name():"CONNECTION_CHECK";String message=AiConnectionStatus.explain(reason);setAutomaticStatus(this,message);status.update(message);return;}
-            preferences().edit().putString("model",chosen).apply();setAutomaticStatus(this,"Conectado");status.update("Conectado. "+(automaticNetworkAllowed(this)?"La corrección automática está activa.":"Activa solo la asistencia que quieras utilizar."));
+            if(!token.isEmpty()&&!saveKey(this,token)){status.update("No se pudo cifrar la clave.");return;}
+            if(updateModel&&!groq)preferences().edit().putString("model_override",override).apply();
+            cloud(this).edit().putString("model",chosen).apply();setAutomaticStatus(this,"Conectado");status.update("Conectado. "+(automaticNetworkAllowed(this)?"La corrección automática está activa.":"Activa solo la asistencia que quieras utilizar."));
         },60000);
     }
 }

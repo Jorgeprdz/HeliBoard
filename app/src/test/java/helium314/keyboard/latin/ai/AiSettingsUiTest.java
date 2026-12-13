@@ -41,4 +41,30 @@ public class AiSettingsUiTest {
    finally{controller.pause().stop().destroy();}
   }
  }
+
+ @Test public void groqDoesNotInheritGooglePermissions(){
+  Context app=RuntimeEnvironment.getApplication();
+  android.content.SharedPreferences prefs=app.getSharedPreferences("keyboard_ai_private",0);
+  prefs.edit().clear().putBoolean("enabled",true).putBoolean("network_consent",true)
+    .putBoolean("automatic_gemini",true).putString("dictation_mode","intelligent")
+    .putBoolean("voice_network_consent",true).putString("key","existing").commit();
+  assertTrue(AiSettingsActivity.networkAllowed(app));
+  for(String name:new String[]{"Groq","Local"}){
+   prefs.edit().putString("engine",name).commit();
+   assertFalse(AiSettingsActivity.networkAllowed(app));
+   assertFalse(AiSettingsActivity.voiceNetworkAllowed(app));
+   assertFalse(AiSettingsActivity.automaticNetworkAllowed(app));
+   assertFalse(AiSettingsActivity.cloud(app).contains("key"));
+  }
+  prefs.edit().remove("engine").commit();
+  assertEquals("existing",AiSettingsActivity.cloud(app).getString("key",""));
+  assertTrue(AiSettingsActivity.networkAllowed(app));
+ }
+
+ @Test public void glassLimitsKeepTextIndependent(){
+  assertEquals(255,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(-1));
+  assertEquals(153,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(40));
+  assertEquals(64,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(75));
+  assertEquals(64,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(100));
+ }
 }

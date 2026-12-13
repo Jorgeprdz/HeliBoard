@@ -31,10 +31,10 @@ public final class WritingToolsPanel extends LinearLayout implements InternalInp
             return;
         }
         body.addView(PanelViews.label(context, selection
-                ? "Al elegir una acción, Gemini recibe la selección. Revisa el resultado antes de aplicarlo."
-                : "Selecciona texto en la app para usar estas acciones con Gemini."));
+                ? "Al elegir una acción, IA recibe la selección. Revisa el resultado antes de aplicarlo."
+                : "Selecciona texto en la app para usar estas acciones con IA."));
         if (!connected) {
-            body.addView(PanelViews.label(context, "Configura tu clave y permite las acciones manuales en Ajustes de Gemini."));
+            body.addView(PanelViews.label(context, "Configura tu clave y permite las acciones manuales en Ajustes de IA."));
         }
         LinearLayout actions = new LinearLayout(context);
         actions.setOrientation(VERTICAL);
@@ -47,7 +47,7 @@ public final class WritingToolsPanel extends LinearLayout implements InternalInp
                 line.getChildAt(j).setEnabled(selection && connected);
         }
         body.addView(actions);
-        row(body, "Ajustes de Gemini", "Configurar");
+        row(body, "Ajustes de IA", "Configurar");
         body.addView(PanelViews.label(context, "Herramientas del teclado"));
         row(body, "Dictado", "Dictado", "A mano", "Escritura a mano");
         row(body, "Traducir en vivo", "Traducir en vivo", "GIF y stickers", "GIF");

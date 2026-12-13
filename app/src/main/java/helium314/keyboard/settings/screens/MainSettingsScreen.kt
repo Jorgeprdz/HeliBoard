@@ -67,7 +67,7 @@ fun MainSettingsScreen(
                 Preference(name = "Herramientas", description = "Portapapeles, emojis, GIF y dictado",
                     onClick = onClickTools, icon = R.drawable.ic_settings_toolbar) { NextScreenIcon() }
                 val context = LocalContext.current
-                Preference(name = "Gemini", description = "Asistencia y corrección automática opcional", onClick = {
+                Preference(name = "Asistente IA", description = "Elige el proveedor y configura la asistencia", onClick = {
                     context.startActivity(android.content.Intent(context, helium314.keyboard.latin.ai.AiSettingsActivity::class.java))
                 }, icon = R.drawable.ic_settings_correction) { NextScreenIcon() }
                 Preference(name = "Privacidad y datos", description = "Aprendizaje, exclusiones y respaldos",

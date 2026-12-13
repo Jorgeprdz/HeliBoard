@@ -292,4 +292,48 @@ public abstract class GeminiProviderTest {
         assertEquals(2,t.opened.size()); Connection c = t.opened.get(0); assertEquals("GET",c.getRequestMethod()); assertEquals(0,c.request.size()); assertEquals(KEY,c.getRequestProperty("x-goog-api-key"));
         assertEquals("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&pageToken=next+%2F%2B",t.opened.get(1).getURL().toString());
     }
+
+    private static String completion(String value) throws Exception {
+        return new JSONObject().put("choices",new JSONArray().put(new JSONObject()
+            .put("finish_reason","stop").put("message",new JSONObject().put("content",value)))).toString();
+    }
+    @Test public void groqNeverCrossesEndpoints() throws Exception {
+        Transport t=new Transport();
+        GeminiProvider p=new GeminiProvider(t,2000);
+        expect(GeminiProvider.Error.INVALID_REQUEST,()->p.listModels("gsk_test",new Token()));
+        expect(GeminiProvider.Error.INVALID_REQUEST,()->p.generate(KEY,GeminiProvider.GROQ,GeminiOperation.SPELLING,"",null,"hola",new Token()));
+        expect(GeminiProvider.Error.INVALID_REQUEST,()->p.generate("gsk_test","gemini-test",GeminiOperation.SPELLING,"",null,"hola",new Token()));
+        assertTrue(t.opened.isEmpty());
+    }
+    @Test public void groqChatAndTruncation() throws Exception {
+        Transport t=new Transport();
+        GeminiProvider p=new GeminiProvider(t,2000);
+        t.bodies.add(completion("Hola."));
+        assertEquals("Hola.",p.generate("gsk_test",GeminiProvider.GROQ,GeminiOperation.SPELLING,"",null,"hola",new Token()).text);
+        Connection c=t.opened.get(0);
+        assertEquals("https://api.groq.com/openai/v1/chat/completions",c.getURL().toString());
+        assertNull(c.getRequestProperty("x-goog-api-key"));
+        assertEquals("Bearer gsk_test",c.getRequestProperty("Authorization"));
+        assertFalse(c.getInstanceFollowRedirects());
+        assertEquals("openai/gpt-oss-20b",new JSONObject(c.request.toString("UTF-8")).getString("model"));
+        t.bodies.add(completion("Hola").replace("stop","length"));
+        expect(GeminiProvider.Error.INVALID_RESPONSE,()->p.generate("gsk_test",GeminiProvider.GROQ,GeminiOperation.SPELLING,"",null,"hola",new Token()));
+    }
+    @Test public void groqVoicePreservesOriginalAndIsolatesDraft() throws Exception {
+        Transport t=new Transport();
+        t.bodies.add("{\"text\":\"cambia martes por jueves\"}");
+        t.bodies.add(completion("{\"mode\":\"edit\",\"text\":\"jueves\"}"));
+        GeminiProvider.VoiceResult result=new GeminiProvider(t,2000).transcribeSmartWav("gsk_test",GeminiProvider.GROQ,
+            "UklGRg"+"A".repeat(58),new String[]{"Tactic"},true,"martes por la tarde",new Token());
+        assertEquals("cambia martes por jueves",result.transcript);
+        assertEquals("jueves",result.text);
+        assertEquals(2,t.opened.size());
+        Connection audio=t.opened.get(0);
+        assertEquals("/openai/v1/audio/transcriptions",audio.getURL().getPath());
+        String body=audio.request.toString("ISO-8859-1");
+        assertTrue(body.contains("whisper-large-v3-turbo"));
+        assertTrue(body.contains("RIFF"));
+        assertFalse(body.contains("martes"));
+        assertTrue(t.opened.get(1).request.toString("UTF-8").contains("martes por la tarde"));
+    }
 }

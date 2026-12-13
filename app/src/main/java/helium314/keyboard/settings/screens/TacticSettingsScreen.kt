@@ -81,7 +81,7 @@ fun TacticSettingsScreen(group: String, onClickBack: () -> Unit, navigate: (Stri
                 else -> {
                     link("Comportamiento avanzado", "Gestos, pulsaciones y acciones especiales", SettingsDestination.Advanced)
                     link("Preferencias detalladas", "Sonidos, símbolos, archivos y otros controles", SettingsDestination.Preferences)
-                    Preference(name = "Gemini · Avanzado", description = "Acciones manuales y modelo opcional", onClick = { ai("advanced") }) { NextScreenIcon() }
+                    Preference(name = "Asistente IA · Avanzado", description = "Acciones manuales y modelo opcional", onClick = { ai("advanced") }) { NextScreenIcon() }
                     link("Acerca de Tactic", "Versión, información y licencias", SettingsDestination.About)
                 }
             }

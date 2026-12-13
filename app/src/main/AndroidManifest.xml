@@ -87,6 +87,7 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
         </activity>
         <activity android:name="helium314.keyboard.latin.ai.dictation.DictationPermissionActivity" android:exported="false" android:theme="@style/OneUiMenuTheme" />
         <activity android:name="helium314.keyboard.latin.ai.AiSettingsActivity"
+            android:label="@string/ai_keyboard_settings"
             android:exported="false"
             android:theme="@style/OneUiMenuTheme" />
         <activity android:name="helium314.keyboard.settings.SettingsActivity"

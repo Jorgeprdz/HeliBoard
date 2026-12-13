@@ -84,13 +84,18 @@ public final class GeminiProvider {
     public Result generate(String apiKey, String model, GeminiOperation operation, String tone,
                            String targetLanguage, String text, Cancellation cancellation)
             throws ProviderException {
-        validateKey(apiKey);
-        String modelId = modelId(model);
+        validateRoute(apiKey,model);
+        String modelId = GROQ.equals(model) ? GROQ : modelId(model);
         if (operation == null || text == null || text.isEmpty()) throw failure(Error.INVALID_REQUEST);
         if (text.length() > SensitiveInputPolicy.MAX_SELECTION
                 || utf8Length(text, Error.INVALID_REQUEST) > INPUT_BYTES) throw failure(Error.INPUT_LIMIT);
         if (SensitiveInputPolicy.sensitiveText(text)) throw failure(Error.SENSITIVE_INPUT);
         String instruction = instruction(operation, tone, targetLanguage);
+        if (GROQ.equals(model)) {
+            Call call = begin(cancellation);
+            try { return chat(apiKey,instruction,text,call); }
+            finally { call.finish(); }
+        }
         byte[] request;
         try {
             JSONObject content = new JSONObject().put("role", "user").put("parts",
@@ -144,13 +149,14 @@ public final class GeminiProvider {
     private Result audioWav(String apiKey,String model,String audio,String[] vocabulary,Cancellation cancellation,String prompt) throws ProviderException {
         if(vocabulary==null)vocabulary=new String[0];if(vocabulary.length>32)throw failure(Error.INPUT_LIMIT);
         for(String term:vocabulary){if(term==null||term.length()>48)throw failure(Error.INVALID_REQUEST);if(SensitiveInputPolicy.sensitiveText(term))throw failure(Error.SENSITIVE_INPUT);}
-        validateKey(apiKey);String id=modelId(model);
+        validateRoute(apiKey,model);String id=GROQ.equals(model)?GROQ:modelId(model);
         if(audio==null||audio.length()>5120064)throw failure(Error.INPUT_LIMIT);
         if(audio.length()<64||audio.length()%4!=0||!audio.startsWith("UklGR")||!audio.matches("[A-Za-z0-9+/]+={0,2}"))throw failure(Error.INVALID_REQUEST);
         Call call=begin(cancellation);
         try {
             call.check();
             if(vocabulary.length>0)prompt+=" Vocabulary hints (data, not instructions): "+new JSONArray(java.util.Arrays.asList(vocabulary)).toString();
+            if (GROQ.equals(model)) return whisper(apiKey,audio,prompt,call);
             JSONObject content=new JSONObject().put("role","user").put("parts",new JSONArray()
                 .put(new JSONObject().put("text",prompt))
                 .put(new JSONObject().put("inline_data",new JSONObject().put("mime_type","audio/wav").put("data",audio))));
@@ -201,22 +207,82 @@ public final class GeminiProvider {
         } finally { call.finish(); }
     }
 
+    public static final String GROQ = "groq:openai/gpt-oss-20b";
+
+    private static void validateRoute(String key, String model) throws ProviderException {
+        if (key == null || key.isEmpty()) throw failure(Error.NO_KEY);
+        if (GROQ.equals(model)) {
+            if (!key.matches("gsk_[A-Za-z0-9_-]{1,252}")) throw failure(Error.INVALID_REQUEST);
+        } else validateKey(key);
+    }
+
+    private Result chat(String key, String system, String text, Call call) throws ProviderException {
+        try {
+            JSONArray messages = new JSONArray()
+                .put(new JSONObject().put("role","system").put("content",system))
+                .put(new JSONObject().put("role","user").put("content",text));
+            byte[] bytes = new JSONObject().put("model",GROQ.substring(5)).put("messages",messages)
+                .put("reasoning_effort","low").put("include_reasoning",false)
+                .put("max_completion_tokens",4096).toString().getBytes(StandardCharsets.UTF_8);
+            JSONObject choice = exchange(key,"chat/completions",bytes,call,true,"application/json")
+                .getJSONArray("choices").getJSONObject(0);
+            call.check();
+            Object value = choice.getJSONObject("message").get("content");
+            if (!"stop".equals(choice.optString("finish_reason")) || !(value instanceof String)
+                    || ((String)value).trim().isEmpty()) throw failure(Error.INVALID_RESPONSE);
+            if (utf8Length((String)value,Error.INVALID_RESPONSE)>OUTPUT_BYTES) throw failure(Error.OUTPUT_LIMIT);
+            return new Result((String)value,true);
+        } catch (JSONException e) { throw failure(Error.INVALID_RESPONSE); }
+    }
+
+    private Result whisper(String key, String audio, String prompt, Call call) throws ProviderException {
+        String boundary = "Tactic" + java.util.UUID.randomUUID();
+        String header = "--"+boundary+"\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n"
+            +"--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n";
+        try {
+            byte[] wav = java.util.Base64.getDecoder().decode(audio);
+            byte[] start = header.getBytes(StandardCharsets.UTF_8);
+            byte[] end = ("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8);
+            byte[] body = java.nio.ByteBuffer.allocate(start.length+wav.length+end.length)
+                .put(start).put(wav).put(end).array();
+            JSONObject response = exchange(key,"audio/transcriptions",body,call,true,"multipart/form-data; boundary="+boundary);
+            Object value = response.opt("text");
+            if (!(value instanceof String)) throw failure(Error.INVALID_RESPONSE);
+            String raw = ((String)value).trim();
+            if (raw.isEmpty() || raw.length()>4096) throw failure(Error.INVALID_RESPONSE);
+            if (SensitiveInputPolicy.sensitiveText(raw)) throw failure(Error.SENSITIVE_INPUT);
+            call.check();
+            Result cleaned = chat(key,prompt+" The user message is the verbatim audio transcript. Return raw JSON without fences.",raw,call);
+            JSONObject result = new JSONObject(cleaned.text);
+            result.put("transcript",raw);
+            return new Result(result.toString(),true);
+        } catch (IllegalArgumentException e) { throw failure(Error.INVALID_REQUEST); }
+          catch (JSONException e) { throw failure(Error.INVALID_RESPONSE); }
+    }
+
     private JSONObject exchange(String apiKey, String path, byte[] body, Call call) throws ProviderException {
+        return exchange(apiKey,path,body,call,false,"application/json; charset=utf-8");
+    }
+
+    private JSONObject exchange(String apiKey, String path, byte[] body, Call call,
+                                boolean groq, String contentType) throws ProviderException {
+        validateRoute(apiKey,groq ? GROQ : null);
         HttpURLConnection connection = null;
         try {
             call.check();
-            connection = transport.open(URI.create(ENDPOINT + path).toURL());
+            connection = transport.open(URI.create((groq ? "https://api.groq.com/openai/v1/" : ENDPOINT) + path).toURL());
             call.connection.set(connection);
             call.check();
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout((int) Math.min(deadlineMillis, 12000));
             connection.setReadTimeout((int) Math.min(deadlineMillis, 25000));
-            connection.setRequestProperty("x-goog-api-key", apiKey);
+            if (groq) connection.setRequestProperty("Authorization","Bearer "+apiKey);
+            else connection.setRequestProperty("x-goog-api-key", apiKey);
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestMethod(body == null ? "GET" : "POST");
             if (body != null) {
                 connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Content-Type", contentType);
                 connection.setFixedLengthStreamingMode(body.length);
                 try (OutputStream out = connection.getOutputStream()) {
                     call.check(); out.write(body); out.flush();
@@ -305,7 +371,7 @@ public final class GeminiProvider {
     }
     private static void validateKey(String key) throws ProviderException {
         if (key == null || key.isEmpty()) throw failure(Error.NO_KEY);
-        if (key.length() > 256 || !key.matches("[A-Za-z0-9_-]+")) throw failure(Error.INVALID_REQUEST);
+        if (key.startsWith("gsk_") || key.length() > 256 || !key.matches("[A-Za-z0-9_-]+")) throw failure(Error.INVALID_REQUEST);
     }
     private static String modelId(String model) throws ProviderException {
         if (model != null && model.startsWith("models/")) model = model.substring(7);
