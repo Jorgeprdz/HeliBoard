@@ -14,6 +14,15 @@ public final class AutomaticCorrectionPolicy {
         "porque→por qué","por qué→porque","por que→porque","sino→si no","si no→sino",
         "si→sí","sí→si","tu→tú","tú→tu","el→él","él→el","mas→más","más→mas","aun→aún","aún→aun"));
     private AutomaticCorrectionPolicy() {}
+    static String keepSpacing(String source, String generated) {
+        int left=0, right=source.length();
+        while (left<right && Character.isWhitespace(source.charAt(left))) left++;
+        while (right>left && Character.isWhitespace(source.charAt(right-1))) right--;
+        return source.substring(0,left)+generated.trim()+source.substring(right);
+    }
+    private static String typography(String value) {
+        return value.toLowerCase(Locale.ROOT).replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u').replaceAll("[.,¿?¡!:;]","");
+    }
     private static List<String> protectedWords(String text){
         List<String> out=new ArrayList<>();Matcher m=PROTECTED.matcher(text);while(m.find())out.add(m.group());return out;
     }
@@ -38,7 +47,17 @@ public final class AutomaticCorrectionPolicy {
     public static LocalContextReviewer.Correction choose(String source,String generated,
             LocalContextReviewer.Lexicon lexicon,Set<String> rejected){
         if(source==null||generated==null||source.isEmpty()||source.length()>512||generated.length()>640
-            ||source.equals(generated)||source.matches("(?s).*[@/\\\\`_=<>].*")
+            ||generated.trim().isEmpty())return null;
+        generated=keepSpacing(source,generated);
+        if(source.length()<=100 && !source.equals(generated)
+            && source.matches("[a-záéíóúüñ ,¿?¡!:;.]+")
+            && generated.matches("[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ ,¿?¡!:;.]+")
+            && typography(source).equals(typography(generated))
+            && !lexicon.rejected(source,generated) && !vetoed(source,generated,rejected)
+            && preservedWords(source,lexicon).equals(preservedWords(generated,lexicon))
+            && protectedWords(source).isEmpty() && protectedWords(generated.toLowerCase(Locale.ROOT)).isEmpty())
+            return new LocalContextReviewer.Correction(0,source.length(),source,generated,"automatic-typography",0,true);
+        if(source.equals(generated)||source.matches("(?s).*[@/\\\\`_=<>].*")
             ||!protectedWords(source).equals(protectedWords(generated))
             ||!preservedWords(source,lexicon).equals(preservedWords(generated,lexicon)))return null;
         // Derive punctuation spans from the actual generated string. The explicit-review

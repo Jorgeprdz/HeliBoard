@@ -31,7 +31,7 @@ public final class WritingToolsPanel extends LinearLayout implements InternalInp
             return;
         }
         body.addView(PanelViews.label(context, selection
-                ? "Al elegir una acción, IA recibe la selección. Revisa el resultado antes de aplicarlo."
+                ? "La IA recibe la selección. Corregir y Gramática se aplican al instante. Retroceso deshace el cambio."
                 : "Selecciona texto en la app para usar estas acciones con IA."));
         if (!connected) {
             body.addView(PanelViews.label(context, "Configura tu clave y permite las acciones manuales en Ajustes de IA."));

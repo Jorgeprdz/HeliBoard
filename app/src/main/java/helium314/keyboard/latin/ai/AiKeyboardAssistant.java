@@ -709,6 +709,11 @@ public final class AiKeyboardAssistant {
                 automaticOriginal="";automaticLanguage="";automaticReplacement=value;automaticAfter=AiKeyboardAssistant.this.capture();
                 CharSequence context=ime.getAiInputConnection().getTextBeforeCursor(2048,0);automaticContext=context==null?"":context.toString();return true;
             }
+            public void status(String message){
+                if ("Escuchando…".equals(message) && strip!=null) strip.showVoiceSpectrum();
+                else show(message, "Cancelar");
+            }
+            public void spectrum(float[] levels){if(strip!=null)strip.updateVoiceSpectrum(levels);}
             public void mount(helium314.keyboard.latin.ai.dictation.DictationPanel panel){ime.showInternalInputPanel(panel);}
             public void dismiss(helium314.keyboard.latin.ai.dictation.DictationPanel panel){if(helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().getInternalInputPanel()==panel)ime.closeInternalInputPanel();}
             public void literal(){startLocalDictation(false);}
@@ -811,6 +816,24 @@ public final class AiKeyboardAssistant {
         if("GIF".equals(action)){ime.showGifPanel();return;}
         if("Traducir en vivo".equals(action)){if(!typingProtected())ime.showInternalInputPanel(new helium314.keyboard.latin.ai.panels.TranslationPanel(ime,panelHost()));return;}
         if("Escritura a mano".equals(action)){if(!privateField())ime.showInternalInputPanel(new helium314.keyboard.latin.ai.handwriting.HandwritingPanel(ime,panelHost()));return;}
+        if ("MicCancel".equals(action)) { reset(false); return; }
+        if ("MicUp".equals(action)) {
+            if (smartDictation.active()) smartDictation.finishCapture();
+            else if (speech != null && dictation.stop(dictationTicket)) {
+                show("Procesando…", "Cancelar");
+                speech.stop();
+            }
+            return;
+        }
+        if ("MicDown".equals(action)) {
+            if (privateField()) { show("Campo protegido", "Cerrar"); return; }
+            ime.finishCompositionForVoice();
+            reset(false);
+            strip = view;
+            if (AiSettingsActivity.intelligentDictation(ime)) smartDictation.startHeld();
+            else startLocalDictation(AiSettingsActivity.polishLocal(ime));
+            return;
+        }
         if("Dictado".equals(action)){
             if(privateField()){show("Dictado no disponible en campos protegidos","Cerrar");return;}
             ime.finishCompositionForVoice();
@@ -949,6 +972,7 @@ public final class AiKeyboardAssistant {
         selected = text; proposed = "";
         show("IA…", "Cancelar");
         final String model = AiSettingsActivity.readModel(ime);
+        final String providerName=AiSettingsActivity.engine(ime);
         final String requestedTone=tone,requestedLanguage=language;
         final boolean[] complete = {false};
         session.submit(cancel -> {
@@ -961,12 +985,26 @@ public final class AiKeyboardAssistant {
                 });
             complete[0] = result.complete; return result.text;
         }, (value, error) -> {
-            if (generation != request || ime.getCurrentInputConnection() != editor
+            if (!providerName.equals(AiSettingsActivity.engine(ime)) || generation != request || ime.getCurrentInputConnection() != editor
                 || privateField() || !AiSettingsActivity.networkAllowed(ime) || !requestSnapshot.matches(capture())) return;
             if (error != null) { show(providerError(error), "Cancelar"); return; }
             proposed = value == null ? "" : value;
             review.offer(requestSnapshot,proposed,complete[0]);
             if(review.result().isEmpty()){show("Resultado vacío o demasiado largo","Cancelar");return;}
+            if ("Corregir".equals(action) || "Gramática".equals(action)) {
+                if (!review.complete() || review.meaningRisk() || proposed.trim().isEmpty()) {
+                    review.clear();
+                    show("Corrección insegura o incompleta. Texto conservado", "Cerrar");
+                    return;
+                }
+                String corrected = AutomaticCorrectionPolicy.keepSpacing(text, proposed);
+                selected = "";
+                proposed = "";
+                review.clear();
+                if (!text.equals(corrected)) finishAutomatic(requestSnapshot, corrected);
+                else if (strip != null) strip.closeAiChoices();
+                return;
+            }
             fullReview();
         }, 35000);
     }

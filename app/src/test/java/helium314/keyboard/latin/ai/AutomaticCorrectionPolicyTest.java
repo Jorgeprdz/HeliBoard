@@ -16,6 +16,13 @@ public class AutomaticCorrectionPolicyTest {
         LocalContextReviewer.Correction c=AutomaticCorrectionPolicy.choose(source,generated,lexicon,Collections.emptySet());
         return c==null?source:source.substring(0,c.start)+c.replacement+source.substring(c.end);
     }
+    @Test public void typographyRetainsBoundarySpaceAndUndoVeto() {
+        String original="hola mundo como estas ";
+        String result="Hola, mundo. ¿Cómo estás? ";
+        assertEquals(result, corrected(original,result.trim()));
+        assertNull(AutomaticCorrectionPolicy.choose(original,result,lexicon,Collections.singleton(original+"→"+result)));
+        assertEquals("no quiero ",corrected("no quiero ","Quiero."));
+    }
     @Test public void automaticallyFixesTypoWithoutRewritingMessage() {
         assertEquals("quiero escribir bien ", corrected("quiero escrbir bien ","quiero escribir bien "));
     }

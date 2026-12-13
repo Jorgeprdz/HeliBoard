@@ -26,7 +26,10 @@ public final class DictationPanel extends LinearLayout implements InternalInputP
         content.addView(elapsed);
         content.addView(PanelViews.label(context,"El dictado literal usa el motor del dispositivo."));
         LinearLayout modes=PanelViews.row(context);edit=PanelViews.button(modes,"Editar texto",actions::edit);PanelViews.button(modes,"Dictado literal",actions::literal);addView(modes);
-        LinearLayout footer=PanelViews.row(context);finish=PanelViews.button(footer,"Terminar",actions::finish);retry=PanelViews.button(footer,"Volver a dictar",actions::retry);retry.setVisibility(GONE);PanelViews.button(footer,"Cancelar",actions::cancel);addView(footer);finish.setEnabled(false);
+        LinearLayout footer=PanelViews.row(context);finish=PanelViews.button(footer,"Terminar",actions::finish);retry=PanelViews.button(footer,"Volver a dictar",actions::retry);retry.setVisibility(GONE);PanelViews.button(footer,"Cancelar",actions::cancel);// Keep stop/cancel directly below the header, clear of gesture navigation.
+        addView(footer, 1);
+        finish.setEnabled(false);
+        setPadding(getPaddingLeft(), getPaddingTop(), getPaddingRight(), PanelViews.dp(context, 54));
     }
     public void listening(boolean editing){
         elapsed.setBase(android.os.SystemClock.elapsedRealtime());

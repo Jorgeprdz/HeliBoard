@@ -15,6 +15,27 @@ import static org.mockito.Mockito.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28)
 public class VoicePanelLifecycleTest {
+    @Test public void spectrumDistinguishesSilenceAndVoiceBand(){
+        byte[] samples=new byte[1024];
+        for(float x:RamblrAudioCapture.spectrum(samples,1024)) org.junit.Assert.assertEquals(0f,x,0f);
+        for(int i=0;i<512;i++){
+            int sample=(int)(12000*Math.sin(2*Math.PI*110*i/16000));
+            samples[2*i]=(byte)sample;
+            samples[2*i+1]=(byte)(sample>>8);
+        }
+        float[] levels=RamblrAudioCapture.spectrum(samples,1024);
+        org.junit.Assert.assertTrue(levels[0]>levels[21]);
+    }
+    @Test public void stopAboveScrollingContentFinishesRecording() {
+        LatinIME ime = Robolectric.buildService(LatinIME.class).get();
+        DictationPanel.Actions actions = mock(DictationPanel.Actions.class);
+        DictationPanel panel = new DictationPanel(ime, actions);
+        panel.listening(false);
+        android.view.ViewGroup controls = (android.view.ViewGroup) panel.getChildAt(1);
+        controls.getChildAt(0).performClick();
+        verify(actions).finish();
+        panel.processing();
+    }
     @Test public void mountingVoicePanelDoesNotEndItsOwnSession() {
         LatinIME ime = Robolectric.buildService(LatinIME.class).get();
         AiKeyboardAssistant assistant = mock(AiKeyboardAssistant.class);

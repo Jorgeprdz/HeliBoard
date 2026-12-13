@@ -376,7 +376,44 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     /** AI content reuses the existing suggestion strip without changing keyboard geometry. */
+    private class Spectrum(context: Context) : View(context) {
+        private val levels = FloatArray(22)
+        private val target = FloatArray(22)
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = helium314.keyboard.latin.ai.AiMenuTheme.resolveKeyboard(context).onSurface
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        fun update(values: FloatArray) {
+            values.copyInto(target)
+            postInvalidateOnAnimation()
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val step = width.toFloat() / levels.size
+            paint.strokeWidth = step * .55f
+            val mid = height / 2f
+            var moving = false
+            for (i in levels.indices) {
+                val change = target[i] - levels[i]
+                levels[i] += change * (if (change > 0) .5f else .22f)
+                moving = moving || kotlin.math.abs(change) > .01f
+                val x = (i + .5f) * step
+                val h = mid * (.03f + .82f * levels[i])
+                canvas.drawLine(x, mid - h, x, mid + h, paint)
+            }
+            if (moving) postInvalidateOnAnimation()
+        }
+    }
+    private var spectrum: Spectrum? = null
+    fun updateVoiceSpectrum(levels: FloatArray) { spectrum?.update(levels) }
+    fun showVoiceSpectrum() {
+        setAiChoices(arrayOf("Escuchando…"))
+        val row = (suggestionsStrip.getChildAt(0) as? HorizontalScrollView)?.getChildAt(0) as? LinearLayout ?: return
+        spectrum = Spectrum(context).also { row.addView(it, LinearLayout.LayoutParams(
+            (128 * resources.displayMetrics.density).toInt(), LinearLayout.LayoutParams.MATCH_PARENT)) }
+    }
+
     fun setAiChoices(choices: Array<String>) {
+        spectrum = null
         if (!stripArbiter.active() && stripArbiter.latestPredictions() == null) stripArbiter.rememberPredictions(suggestedWords)
         stripArbiter.enter(toolbarContainer.isVisible)
         val horizontal = HorizontalScrollView(context)
@@ -408,6 +445,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     fun closeAiChoices() {
+        spectrum = null
         if (!stripArbiter.active()) return
         val restoreToolbar = stripArbiter.restoreToolbarVisible()
         val external = normalExternal
@@ -466,6 +504,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     override fun onDetachedFromWindow() {
+        if (holdingMic) {
+            holdingMic = false
+            listener.onAiAction("MicCancel")
+        }
         clearTextStickerSuggestion()
         super.onDetachedFromWindow()
         if (stripArbiter.active() && ::listener.isInitialized) listener.onAiAction("Cerrar")
@@ -479,6 +521,38 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     override fun dispatchPopulateAccessibilityEvent(event: AccessibilityEvent): Boolean {
         // Don't populate accessibility event with suggested words and voice key.
+        return true
+    }
+
+    // The mic can disappear when the status strip changes. Keep its gesture on the parent.
+    private var holdingMic = false
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && ::listener.isInitialized &&
+            helium314.keyboard.latin.ai.AiSettingsActivity.dictationEnabled(context)) {
+            val origin = IntArray(2)
+            val hit = listOf(pinnedKeys, toolbar).any { row ->
+                val mic = row.findViewWithTag<View>(ToolbarKey.VOICE)
+                if (mic == null || !mic.isShown) false else {
+                    mic.getLocationOnScreen(origin)
+                    event.rawX.toInt() - origin[0] in 0 until mic.width &&
+                        event.rawY.toInt() - origin[1] in 0 until mic.height
+                }
+            }
+            if (hit) {
+                holdingMic = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+                listener.onAiAction("MicDown")
+                return true
+            }
+        }
+        if (!holdingMic) return super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+            event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            holdingMic = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+            listener.onAiAction(if (event.actionMasked == MotionEvent.ACTION_UP &&
+                event.eventTime - event.downTime >= 300L) "MicUp" else "MicCancel")
+        }
         return true
     }
 

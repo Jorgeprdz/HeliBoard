@@ -17,6 +17,8 @@ public final class SmartDictationController implements AutoCloseable {
     public interface Host {
         EditorSnapshot capture(); boolean protectedField();
         boolean apply(EditorSnapshot expected,String original,String replacement);
+        void status(String message);
+        void spectrum(float[] levels);
         void mount(DictationPanel panel);void dismiss(DictationPanel panel);void literal();void settings();
     }
     private final LatinIME ime;private final Host host;private final DictationSession lease=new DictationSession();
@@ -24,16 +26,19 @@ public final class SmartDictationController implements AutoCloseable {
     private String recordingEngine;
     private RamblrAudioCapture capture;private DictationPanel panel;private File audio;private long ticket;private EditorSnapshot base;private String draft="";private boolean editing;
     public SmartDictationController(LatinIME ime,Host host){this.ime=ime;this.host=host;}
-    public boolean active(){return panel!=null;}
-    public void editorChanged(){if(panel!=null&&base!=null&&!base.matches(host.capture()))cancel();}
-    public void start(boolean edit){
-        cancel();recordingEngine=AiSettingsActivity.engine(ime);editing=edit;base=host.capture();draft="";
-        panel=new DictationPanel(ime,new DictationPanel.Actions(){
+    private boolean held;
+    public boolean active(){return held || panel!=null;}
+    public void editorChanged(){if(active()&&base!=null&&!base.matches(host.capture()))cancel();}
+    public void start(boolean edit){start(edit,false);}
+    public void startHeld(){start(false,true);}
+    private void start(boolean edit, boolean inline){
+        cancel();held=inline;recordingEngine=AiSettingsActivity.engine(ime);editing=edit;base=host.capture();draft="";
+        if(!held) panel=new DictationPanel(ime,new DictationPanel.Actions(){
             public void finish(){finishCapture();}public void cancel(){SmartDictationController.this.cancel();}
             public void literal(){SmartDictationController.this.cancel();host.literal();}
             public void edit(){start(true);}public void retry(){start(editing);}
             public void settings(){SmartDictationController.this.cancel();host.settings();}
-        });host.mount(panel);
+        });if(!held)host.mount(panel);
         if(host.protectedField()||base==null){error("El dictado no está disponible en este campo.");return;}
         if(!AiSettingsActivity.voiceNetworkAllowed(ime)){error("Activa el dictado inteligente y su permiso de red en Ajustes.");return;}
         if(AiSettingsActivity.readKey(ime).isEmpty()||AiSettingsActivity.readModel(ime).isEmpty()){error("Configura la clave y comprueba la conexión de IA en Ajustes.");return;}
@@ -54,8 +59,12 @@ public final class SmartDictationController implements AutoCloseable {
         try{
             capture=new RamblrAudioCapture(ime);
             if(!capture.start(new RamblrAudioCapture.Callback(){
+                public void spectrum(float[] levels){
+                    if(held && token==ticket && lease.state()==DictationSession.State.RECORDING)
+                        host.spectrum(levels);
+                }
                 public void audio(File file){
-                    if (panel == null || token != ticket) { file.delete(); return; }
+                    if (!active() || token != ticket) { file.delete(); return; }
                     if (!valid()) { file.delete(); cancel(); return; }
                     // Manual stop has already transitioned. The time limit fires independently.
                     if (lease.state() == DictationSession.State.RECORDING) lease.stop(token);
@@ -63,15 +72,16 @@ public final class SmartDictationController implements AutoCloseable {
                         file.delete();
                         return;
                     }
-                    audio=file;panel.processing();transcribe(token,file);
+                    audio=file;processing();transcribe(token,file);
                 }
-                public void failed(){if(panel!=null&&token==ticket)error("No se pudo capturar el audio. Puedes volver a dictar o usar dictado literal.");}
+                public void failed(){if(active()&&token==ticket)error("No se pudo capturar el audio. Puedes volver a dictar o usar dictado literal.");}
             })) error("El micrófono no está disponible.");
-            else panel.listening(editing);
+            else if(held)host.status("Escuchando…"); else panel.listening(editing);
         }catch(RuntimeException failure){error("No se pudo iniciar el micrófono.");}
     }
-    private boolean valid(){return panel!=null&&base!=null&&!host.protectedField()&&recordingEngine.equals(AiSettingsActivity.engine(ime))&&AiSettingsActivity.voiceNetworkAllowed(ime)&&base.matches(host.capture());}
-    private void finishCapture(){if(panel!=null&&capture!=null&&lease.stop(ticket)){panel.processing();capture.stop();}}
+    private boolean valid(){return active()&&base!=null&&!host.protectedField()&&recordingEngine.equals(AiSettingsActivity.engine(ime))&&AiSettingsActivity.voiceNetworkAllowed(ime)&&base.matches(host.capture());}
+    private void processing(){if(held)host.status("Procesando…");else panel.processing();}
+    public void finishCapture(){if(active()&&capture!=null&&lease.stop(ticket)){processing();capture.stop();}}
     private void transcribe(long token,File file){
         final String engine=recordingEngine;
         final EditorSnapshot expected=base;final boolean edit=editing;final String source=draft;
@@ -88,7 +98,7 @@ public final class SmartDictationController implements AutoCloseable {
             }finally{file.delete();}
         },(unused,failure)->{
             if(audio==file)audio=null;
-            if (token != ticket || panel == null) return;
+            if (token != ticket || !active()) return;
             if (!valid() || !expected.matches(host.capture())) { cancel(); return; }
             if(failure!=null){String reason=failure instanceof GeminiProvider.ProviderException?((GeminiProvider.ProviderException)failure).error.name():"CONNECTION_CHECK";error(AiConnectionStatus.explain(reason));return;}
             GeminiProvider.VoiceResult value=response.get();if(value==null){error("No se recibió una transcripción completa.");return;}
@@ -99,7 +109,7 @@ public final class SmartDictationController implements AutoCloseable {
             cancel();
         },35000);
     }
-    private void error(String value){lease.cancel();if(capture!=null){capture.close();capture=null;}if(panel!=null)panel.error(value);}
-    public void cancel(){DictationPanel current=panel;panel=null;ticket++;worker.cancel();lease.cancel();base=null;draft="";if(capture!=null){capture.close();capture=null;}if(audio!=null){audio.delete();audio=null;}if(current!=null)host.dismiss(current);}
+    private void error(String value){if(held){cancel();host.status(value);return;}lease.cancel();if(capture!=null){capture.close();capture=null;}if(panel!=null)panel.error(value);}
+    public void cancel(){held=false;DictationPanel current=panel;panel=null;ticket++;worker.cancel();lease.cancel();base=null;draft="";if(capture!=null){capture.close();capture=null;}if(audio!=null){audio.delete();audio=null;}if(current!=null)host.dismiss(current);}
     @Override public void close(){cancel();worker.close();}
 }
