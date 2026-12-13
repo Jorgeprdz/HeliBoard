@@ -137,6 +137,13 @@ object AiSettingsUi {
                         Field("Vocabulario opcional", vocabulary, { vocabulary = it }, "Nombres y términos")
                         Info(status)
                         Action("Guardar opciones de voz") { status = activity.saveVoiceOptions(language, vocabulary) }
+                        if (android.os.Build.VERSION.SDK_INT >= 34) {
+                            var downloadStatus by remember { mutableStateOf("") }
+                            Action("Descargar voz local", "Usa el motor de Android. En automático se solicita español de EE. UU.") {
+                                activity.downloadSpeechModel(if (language == "auto") "es-US" else language) { downloadStatus = it }
+                            }
+                            if (downloadStatus.isNotBlank()) Info(downloadStatus)
+                        }
                         Info("Captura adaptada de Ramblr · © 2026 Trevor NK · GPLv3+. Proyecto independiente de Rambler de Google. github.com/trevornk/ramblr")
                     }
                     "privacy" -> {

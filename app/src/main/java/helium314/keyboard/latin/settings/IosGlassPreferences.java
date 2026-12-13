@@ -16,9 +16,9 @@ public final class IosGlassPreferences {
     private static final int MAX_BLUR_RADIUS_DP = 160;
 
     public static final String PREF_TRANSPARENCY = "ios_glass_panel_transparency";
-    public static final int DEFAULT_TRANSPARENCY = 14;
+    public static final int DEFAULT_TRANSPARENCY = 21;
     public static final String PREF_GRADIENT = "ios_glass_panel_gradient";
-    public static final int DEFAULT_GRADIENT = 55;
+    public static final int DEFAULT_GRADIENT = 35;
 
     public static int panelAlpha(int transparency) {
         return Math.round(255 * (100 - Math.max(0, Math.min(40, transparency))) / 100f);

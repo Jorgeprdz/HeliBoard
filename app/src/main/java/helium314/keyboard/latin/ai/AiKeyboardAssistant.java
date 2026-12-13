@@ -821,7 +821,7 @@ public final class AiKeyboardAssistant {
             if(smartDictation!=null&&smartDictation.active()){smartDictation.cancel();return;}
             reset(false);strip=view;if(AiSettingsActivity.intelligentDictation(ime))smartDictation.start(false);else startLocalDictation(AiSettingsActivity.polishLocal(ime));return;
         }
-        if("Configurar voz local".equals(action)){launch(new Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS));return;}
+        if("Configurar voz local".equals(action)){launch(new Intent(ime,AiSettingsActivity.class).putExtra("section","voice"));return;}
         if("Dictado local".equals(action)){startLocalDictation(false);return;}
         if ("Detener dictado".equals(action)) {
             if (speech != null && dictation.stop(dictationTicket)) {

@@ -37,23 +37,34 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun BackgroundImagePref(setting: Setting, isLandscape: Boolean) {
-    // Shared across orientations. Show these once alongside the two background pickers.
-    if (!isLandscape) {
-        SliderPreference(
-            name = "Transparencia del fondo",
-            key = IosGlassPreferences.PREF_TRANSPARENCY,
-            default = IosGlassPreferences.DEFAULT_TRANSPARENCY,
-            range = 0f..40f, stepSize = 1,
-            description = { if (it == 0) "Opaco" else "$it%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-        SliderPreference(
-            name = "Intensidad del degradado",
-            key = IosGlassPreferences.PREF_GRADIENT,
-            default = IosGlassPreferences.DEFAULT_GRADIENT,
-            range = 0f..100f, stepSize = 1,
-            description = { if (it == 0) "Color uniforme" else "$it%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    // AnimatedVisibility stacks siblings. Give each control a separate row.
+    androidx.compose.foundation.layout.Column {
+        if (!isLandscape) GlassControls()
+        BackgroundPicker(setting, isLandscape)
     }
+}
+
+@Composable
+private fun GlassControls() {
+    // Shared across orientations. Show these once alongside the two background pickers.
+    SliderPreference(
+        name = "Transparencia del fondo",
+        key = IosGlassPreferences.PREF_TRANSPARENCY,
+        default = IosGlassPreferences.DEFAULT_TRANSPARENCY,
+        range = 0f..40f, stepSize = 1,
+        description = { if (it == 0) "Opaco" else "$it%" }
+    ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    SliderPreference(
+        name = "Intensidad del degradado",
+        key = IosGlassPreferences.PREF_GRADIENT,
+        default = IosGlassPreferences.DEFAULT_GRADIENT,
+        range = 0f..100f, stepSize = 1,
+        description = { if (it == 0) "Color uniforme" else "$it%" }
+    ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+}
+
+@Composable
+private fun BackgroundPicker(setting: Setting, isLandscape: Boolean) {
     var showDayNightDialog by rememberSaveable { mutableStateOf(false) }
     var showSelectionDialog by rememberSaveable { mutableStateOf(false) }
     var showErrorDialog by rememberSaveable { mutableStateOf(false) }

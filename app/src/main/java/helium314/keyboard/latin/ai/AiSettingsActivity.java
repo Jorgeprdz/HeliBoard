@@ -20,7 +20,47 @@ import javax.crypto.spec.GCMParameterSpec;
 public class AiSettingsActivity extends androidx.activity.ComponentActivity {
     private final AiSessionCoordinator discovery=new AiSessionCoordinator(action->new android.os.Handler(android.os.Looper.getMainLooper()).post(action));
     @Override public void onStop(){discovery.cancel();super.onStop();}
-    @Override public void onDestroy(){discovery.close();super.onDestroy();}
+    private android.speech.SpeechRecognizer download;
+    private void releaseDownload() {
+        android.speech.SpeechRecognizer previous = download;
+        download = null;
+        if (previous != null) previous.destroy();
+    }
+    @Override public void onDestroy(){releaseDownload();discovery.close();super.onDestroy();}
+
+    // Explicit model download only. Never start listening or change the system recognizer.
+    public void downloadSpeechModel(String locale, ConnectionState state) {
+        if (Build.VERSION.SDK_INT < 34 || !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            state.update("El motor de voz local no ofrece descargas.");
+            return;
+        }
+        releaseDownload();
+        try {
+            android.speech.SpeechRecognizer request = android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+            download = request;
+            android.content.Intent intent = new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, locale)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+            state.update("Solicitando modelo local " + locale + "…");
+            request.triggerModelDownload(intent, getMainExecutor(), new android.speech.ModelDownloadListener() {
+                private void done(String message) {
+                    if (download != request) return;
+                    releaseDownload();
+                    state.update(message);
+                }
+                public void onProgress(int progress) {
+                    if (download == request) state.update("Descargando " + locale + " · " + progress + "%");
+                }
+                public void onSuccess() { done("Modelo local listo · " + locale); }
+                public void onScheduled() { done("Descarga programada por Android · " + locale); }
+                public void onError(int error) { done("El motor local no completó la descarga (" + error + ")."); }
+            });
+        } catch (RuntimeException ex) {
+            releaseDownload();
+            state.update("Este motor no permite descargar el idioma desde el teclado.");
+        }
+    }
     private static final String PREF = "keyboard_ai_private";
     private static final String ALIAS = "heliboard_gemini_key_v1";
 
