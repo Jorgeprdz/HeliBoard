@@ -832,8 +832,15 @@ public final class AiKeyboardAssistant {
         }
         if ("IA".equals(action)) {
             reset(false);strip=view;
-            if(!currentSelection().isEmpty())show("Corregir", "Reescribir", "Traducir", "Cerrar");
-            else show("GIF", "Traducir en vivo", "Escritura a mano", "Dictado", "Configurar", "Cerrar");
+            boolean restricted = privateField();
+            boolean selection = !restricted && !currentSelection().isEmpty();
+            boolean configured = !restricted && AiSettingsActivity.networkAllowed(ime)
+                    && !AiSettingsActivity.readKey(ime).isEmpty();
+            ime.showInternalInputPanel(new helium314.keyboard.latin.ai.panels.WritingToolsPanel(
+                    ime, selection, configured, restricted, choice -> {
+                        ime.closeInternalInputPanel();
+                        onAction(choice, view);
+                    }));
             return;
         }
         if ("Cerrar".equals(action) || "Cancelar".equals(action)) {
