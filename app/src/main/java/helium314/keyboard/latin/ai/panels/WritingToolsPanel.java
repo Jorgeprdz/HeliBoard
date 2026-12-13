@@ -31,14 +31,22 @@ public final class WritingToolsPanel extends LinearLayout implements InternalInp
             return;
         }
         body.addView(PanelViews.label(context, selection
-                ? "Texto seleccionado · Elige una acción para revisarlo con Gemini antes de aplicar cambios."
-                : "Selecciona texto en la app para corregirlo, reescribirlo o traducirlo con Gemini."));
-        if (selection && connected) {
-            row(body, "Corregir", "Corregir", "Reescribir", "Reescribir", "Traducir", "Traducir");
-        }
+                ? "Al elegir una acción, Gemini recibe la selección. Revisa el resultado antes de aplicarlo."
+                : "Selecciona texto en la app para usar estas acciones con Gemini."));
         if (!connected) {
-            body.addView(PanelViews.label(context, "Para editar con Gemini, configura tu clave y permite las acciones manuales."));
+            body.addView(PanelViews.label(context, "Configura tu clave y permite las acciones manuales en Ajustes de Gemini."));
         }
+        LinearLayout actions = new LinearLayout(context);
+        actions.setOrientation(VERTICAL);
+        row(actions, "Corregir", "Corregir", "Gramática", "Gramática", "Claridad", "Claridad");
+        row(actions, "Reescribir", "Reescribir", "Acortar", "Acortar", "Ampliar", "Expandir");
+        row(actions, "Resumir", "Resumir", "Traducir", "Traducir", "Responder", "Respuesta");
+        for (int i = 0; i < actions.getChildCount(); i++) {
+            LinearLayout line = (LinearLayout) actions.getChildAt(i);
+            for (int j = 0; j < line.getChildCount(); j++)
+                line.getChildAt(j).setEnabled(selection && connected);
+        }
+        body.addView(actions);
         row(body, "Ajustes de Gemini", "Configurar");
         body.addView(PanelViews.label(context, "Herramientas del teclado"));
         row(body, "Dictado", "Dictado", "A mano", "Escritura a mano");
