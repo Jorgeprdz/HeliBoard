@@ -16,6 +16,8 @@ import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
 
+import androidx.core.graphics.ColorUtils;
+
 import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.Colors;
@@ -45,20 +47,30 @@ public final class IosGlassController {
         final boolean dark = isNightMode(inputView.getResources().getConfiguration());
         final GradientDrawable frost = new GradientDrawable();
         frost.setShape(GradientDrawable.RECTANGLE);
-        // Some IME windows accept blur flags without obscuring text behind the keys.
-        // Keep the resolved RGB unchanged and make the surface opaque on every device.
         final Colors colors = Settings.getValues().mColors;
         final boolean appPalette = colors instanceof MonetKeyboardColors
                 && ((MonetKeyboardColors) colors).isByAppPaletteBound();
-        if (appPalette) {
-            final int background = colors.get(ColorType.MAIN_BACKGROUND);
-            frost.setColor(Color.rgb(
-                    Color.red(background), Color.green(background), Color.blue(background)));
-        } else {
-            frost.setColor(dark
-                    ? Color.rgb(31, 31, 33)
-                    : Color.rgb(242, 242, 247));
-        }
+        final int base = appPalette ? colors.get(ColorType.MAIN_BACKGROUND)
+                : dark ? Color.rgb(31, 31, 33) : Color.rgb(242, 242, 247);
+        final int blur = IosGlassPreferences.resolveBlurRadiusDp(KtxKt.prefs(inputView.getContext()));
+        final WindowManager wm = (WindowManager) inputView.getContext()
+                .getSystemService(Context.WINDOW_SERVICE);
+        final boolean liveBlur = blur > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && wm != null && wm.isCrossWindowBlurEnabled();
+        // Keep the source palette intact. A solid backing hides underlying text on
+        // devices without compositor blur. Derive the diffuse tint from the active app.
+        final int alpha = liveBlur ? (dark ? 208 : 216) : 255;
+        final int accent = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
+        final int tint = ColorUtils.blendARGB(base, accent, dark ? .17f : .40f);
+        final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f);
+        frost.setOrientation(GradientDrawable.Orientation.TL_BR);
+        frost.setColors(new int[] {
+                ColorUtils.setAlphaComponent(tint, alpha),
+                ColorUtils.setAlphaComponent(base, alpha),
+                ColorUtils.setAlphaComponent(edge, alpha)
+        });
+        frost.setStroke(Math.max(1, Math.round(dp(inputView, .5f))),
+                ColorUtils.setAlphaComponent(colors.get(ColorType.ACTION_KEY_BACKGROUND), 36));
 
         final float radius = dp(inputView, PANEL_CORNER_RADIUS_DP);
         frost.setCornerRadii(new float[] {
@@ -133,7 +145,7 @@ public final class IosGlassController {
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private static float dp(final View view, final int value) {
+    private static float dp(final View view, final float value) {
         return value * view.getResources().getDisplayMetrics().density;
     }
 
