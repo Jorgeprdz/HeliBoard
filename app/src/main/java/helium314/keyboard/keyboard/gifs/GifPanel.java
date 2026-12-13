@@ -73,6 +73,15 @@ public final class GifPanel extends LinearLayout implements InternalInputPanel {
         fixedButton(tabs,"Tendencias","Tendencias",v->{query.setLength(0);updateQuery();search(0);},96);
         fixedButton(tabs,"Recientes","Recientes",v->showHistory("recent"),86);
         fixedButton(tabs,"Favoritos","Favoritos",v->showHistory("favorites"),86);
+        // Let Android measure the complete shaped label, including font scaling.
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            Button tab = (Button) tabs.getChildAt(i);
+            tab.setSingleLine(true);
+            tab.setMinimumWidth(tab.getLayoutParams().width);
+            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, controlHeight());
+            lp.setMarginEnd(dp(4));
+            tab.setLayoutParams(lp);
+        }
         navigation.addView(tabs,new HorizontalScrollView.LayoutParams(-2,-1));browse.addView(navigation,new LayoutParams(-1,controlHeight()+dp(8)));updateSegments();
         results=new ScrollView(context);results.setFillViewport(true);results.setClipToPadding(false);results.setTag("gif-scroll");
         grid=new LinearLayout(context);grid.setTag("gif-results");grid.setPadding(dp(8),dp(4),dp(8),dp(4));grid.setOrientation(VERTICAL);results.addView(grid,new ScrollView.LayoutParams(-1,-2));
