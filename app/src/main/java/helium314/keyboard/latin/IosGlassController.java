@@ -26,7 +26,7 @@ import helium314.keyboard.latin.utils.KtxKt;
 
 /** Applies the iOS-inspired adaptive frosted surface used by the Jorgeprdz HeliBoard fork. */
 public final class IosGlassController {
-    private static final int PANEL_CORNER_RADIUS_DP = 18;
+    private static final int PANEL_CORNER_RADIUS_DP = 26;
     private static final String PREF_VISUAL_PROFILE_V4 = "ios_glass_visual_profile_v4";
 
     private IosGlassController() {}
@@ -45,23 +45,19 @@ public final class IosGlassController {
         final boolean dark = isNightMode(inputView.getResources().getConfiguration());
         final GradientDrawable frost = new GradientDrawable();
         frost.setShape(GradientDrawable.RECTANGLE);
-        // Restore the earlier, visibly translucent frost. The real blur comes from the window
-        // behind this surface; the tint only keeps keys readable.
+        // Some IME windows accept blur flags without obscuring text behind the keys.
+        // Keep the resolved RGB unchanged and make the surface opaque on every device.
         final Colors colors = Settings.getValues().mColors;
-        // R2.5.2b: real OnPreDraw demonstrated the fixed frost kept an obsolete
-        // visible tint while the effective By App palette changed A -> B -> A.
-        // Recolor just this surface's RGB; retain the exact original alpha and
-        // geometry. All static, custom, legacy dynamic and By App OFF paths are identical.
         final boolean appPalette = colors instanceof MonetKeyboardColors
                 && ((MonetKeyboardColors) colors).isByAppPaletteBound();
         if (appPalette) {
             final int background = colors.get(ColorType.MAIN_BACKGROUND);
-            frost.setColor(Color.argb(dark ? 196 : 202,
+            frost.setColor(Color.rgb(
                     Color.red(background), Color.green(background), Color.blue(background)));
         } else {
             frost.setColor(dark
-                    ? Color.argb(196, 31, 31, 33)
-                    : Color.argb(202, 242, 242, 247));
+                    ? Color.rgb(31, 31, 33)
+                    : Color.rgb(242, 242, 247));
         }
 
         final float radius = dp(inputView, PANEL_CORNER_RADIUS_DP);

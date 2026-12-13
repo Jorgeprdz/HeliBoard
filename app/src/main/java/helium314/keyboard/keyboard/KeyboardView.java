@@ -365,8 +365,11 @@ public class KeyboardView extends View {
         } else {
             final Rect padding = mKeyBackgroundPadding;
             bgWidth = keyWidth + padding.left + padding.right;
-            bgHeight = keyHeight + padding.top + padding.bottom;
-            bgY = -padding.top;
+            // Only inset the paint, keeping the full touch target.
+            final int inset = this instanceof MainKeyboardView && keyHeight >= 36 * getResources().getDisplayMetrics().density
+                    ? Math.round(1.5f * getResources().getDisplayMetrics().density) : 0;
+            bgHeight = keyHeight + padding.top + padding.bottom - 2 * inset;
+            bgY = inset - padding.top;
             bgX = -padding.left;
         }
         background.setBounds(0, 0, bgWidth, bgHeight);
@@ -389,10 +392,20 @@ public class KeyboardView extends View {
                 : key.getIcon(keyboard.mIconsSet, params.mAnimAlpha);
         float labelX = centerX;
         float labelBaseline = centerY;
-        final String label = key.getLabel();
+        // Draw a short legend without modifying the key spec, hit box or accessibility name.
+        final boolean symbols = "?123".equals(key.getLabel());
+        final String label = symbols ? "123" : key.getLabel();
         if (label != null) {
             paint.setTypeface(KeyboardTypeface.resolve(label, key.selectTypeface(params)));
             paint.setTextSize(key.selectTextSize(params) * mFontSizeMultiplier);
+            if (symbols) {
+                float measured = paint.measureText(label);
+                if (measured > keyWidth * 0.72f)
+                    paint.setTextSize(paint.getTextSize() * keyWidth * 0.72f / measured);
+            } else if (this instanceof MainKeyboardView && label.length() == 1
+                    && Character.isLetter(label.charAt(0))) {
+                paint.setTextSize(paint.getTextSize() * 0.96f);
+            }
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
 
