@@ -8,7 +8,6 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,7 +27,6 @@ import helium314.keyboard.latin.utils.KtxKt;
 
 /** Applies the iOS-inspired adaptive frosted surface used by the Jorgeprdz HeliBoard fork. */
 public final class IosGlassController {
-    private static final int PANEL_CORNER_RADIUS_DP = 26;
     private static final String PREF_VISUAL_PROFILE_V4 = "ios_glass_visual_profile_v4";
 
     private IosGlassController() {}
@@ -45,8 +43,6 @@ public final class IosGlassController {
         inputView.setBackgroundColor(Color.TRANSPARENT);
 
         final boolean dark = isNightMode(inputView.getResources().getConfiguration());
-        final GradientDrawable frost = new GradientDrawable();
-        frost.setShape(GradientDrawable.RECTANGLE);
         final Colors colors = Settings.getValues().mColors;
         final boolean appPalette = colors instanceof MonetKeyboardColors
                 && ((MonetKeyboardColors) colors).isByAppPaletteBound();
@@ -62,23 +58,13 @@ public final class IosGlassController {
         final int middle = ColorUtils.blendARGB(base, accent, dark ? .04f : .31f);
         final int tint = ColorUtils.blendARGB(middle, accent, strength * (dark ? .19f : .52f));
         final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f * strength);
-        frost.setOrientation(GradientDrawable.Orientation.TL_BR);
-        frost.setColors(new int[] {
-                ColorUtils.setAlphaComponent(tint, alpha),
-                ColorUtils.setAlphaComponent(middle, alpha),
-                ColorUtils.setAlphaComponent(edge, alpha)
-        });
-        frost.setStroke(Math.max(1, Math.round(dp(inputView, .5f))),
-                ColorUtils.setAlphaComponent(colors.get(ColorType.ACTION_KEY_BACKGROUND), 65));
-
-        final float radius = dp(inputView, PANEL_CORNER_RADIUS_DP);
-        frost.setCornerRadii(new float[] {
-                radius, radius,
-                radius, radius,
-                radius, radius,
-                radius, radius
-        });
-        keyboardPanel.setBackground(frost);
+        boolean blurAvailable = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && IosGlassPreferences.resolveBlurRadiusDp(prefs) > 0) {
+            WindowManager manager = inputView.getContext().getSystemService(WindowManager.class);
+            blurAvailable = manager != null && manager.isCrossWindowBlurEnabled();
+        }
+        keyboardPanel.setBackground(new GlassPanelDrawable(inputView.getResources().getDisplayMetrics().density,
+                tint, middle, edge, alpha, dark, blurAvailable));
         // Same principle used by modern BlurView integrations: clip the rendered surface to the
         // rounded background so neither children nor blur/tint spill into the transparent corners.
         keyboardPanel.setOutlineProvider(ViewOutlineProvider.BACKGROUND);

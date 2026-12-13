@@ -110,15 +110,20 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         moreSuggestionsContainer = inflater.inflate(R.layout.more_suggestions, null)
 
         val colors = Settings.getValues().mColors
-        colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        setBackgroundColor(Color.TRANSPARENT)
         repeat(SuggestedWords.MAX_SUGGESTIONS) {
             val word = TextView(context, null, R.attr.suggestionWordStyle)
             word.contentDescription = resources.getString(R.string.spoken_empty_suggestion)
             word.setOnClickListener(this)
             word.setOnLongClickListener(this)
-            colors.setBackground(word, ColorType.STRIP_BACKGROUND)
+            word.setBackgroundColor(Color.TRANSPARENT)
             wordViews.add(word)
             val divider = inflater.inflate(R.layout.suggestion_divider, null)
+            if (divider is android.widget.ImageView) {
+                divider.setColorFilter(colors.get(ColorType.TOOL_BAR_KEY))
+                divider.alpha = .18f
+                divider.scaleY = .74f
+            }
             dividerViews.add(divider)
             val info = TextView(context, null, R.attr.suggestionWordStyle)
             info.setTextColor(colors.get(ColorType.KEY_TEXT))
@@ -156,8 +161,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         toolbarExpandKey.layoutParams.height = toolbarHeight
         toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
         colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
-        colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
-        colors.setColor(toolbarExpandKey.background, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND)
+        toolbarExpandKey.setColorFilter(colors.get(ColorType.TOOL_BAR_KEY))
+        toolbarExpandKey.background.alpha = 0
 
         // background indicator for pinned keys
         val color = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND) or -0x1000000 // ignore alpha (in Java this is more readable 0xFF000000)
@@ -184,7 +189,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             gravity = Gravity.CENTER
             textSize = 13f
             setTextColor(colors.get(ColorType.TOOL_BAR_KEY))
-            colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+            setBackgroundColor(Color.TRANSPARENT)
             layoutParams = LinearLayout.LayoutParams(toolbarKeyLayoutParams.width,
                 LinearLayout.LayoutParams.MATCH_PARENT).apply { weight = 1f }
             setOnClickListener { listener.onAiAction("GIF") }
@@ -794,7 +799,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         view.setOnLongClickListener(this)
         (view.layoutParams as LinearLayout.LayoutParams).weight = 1f
         colors.setColor(view, ColorType.TOOL_BAR_KEY)
-        colors.setBackground(view, ColorType.STRIP_BACKGROUND)
+        view.setBackgroundColor(Color.TRANSPARENT)
+        // Scale the icon without shrinking its touch target.
+        view.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        val inset = (5 * resources.displayMetrics.density).toInt()
+        view.setPadding(inset, inset, inset, inset)
     }
 
     companion object {

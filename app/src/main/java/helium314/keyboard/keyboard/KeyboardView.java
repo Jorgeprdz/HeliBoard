@@ -58,6 +58,10 @@ public class KeyboardView extends View {
     private final float mKeyTextShadowRadius;
     private final float mVerticalCorrection;
     private final Drawable mKeyBackground;
+    private final Paint mGlassLight = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int mGlassHeight;
+    private boolean mGlassDark;
+    private boolean mGlassKeys;
     private final Drawable mFunctionalKeyBackground;
     private final Drawable mActionKeyBackground;
     private final Drawable mSpacebarBackground;
@@ -106,6 +110,10 @@ public class KeyboardView extends View {
     public KeyboardView(final Context context, final AttributeSet attrs, final int defStyle) {
         super(context, attrs, defStyle);
         mColors = Settings.getValues().mColors;
+        mGlassKeys = this instanceof MainKeyboardView && mColors.getHasKeyBorders()
+                && KeyboardTheme.STYLE_MATERIAL.equals(mColors.getThemeStyle());
+        mGlassDark = androidx.core.graphics.ColorUtils.calculateLuminance(
+                mColors.get(ColorType.KEY_BACKGROUND)) < .35;
 
         final TypedArray keyboardViewAttr = context.obtainStyledAttributes(attrs,
                 R.styleable.KeyboardView, defStyle, R.style.KeyboardView);
@@ -374,9 +382,48 @@ public class KeyboardView extends View {
         }
         background.setBounds(0, 0, bgWidth, bgHeight);
         canvas.translate(bgX, bgY);
-        background.draw(canvas);
+        if (mGlassKeys && background instanceof android.graphics.drawable.LayerDrawable
+                && bgWidth > 0 && bgHeight > 0 && !key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)) {
+            drawGlassKey(canvas, background, bgWidth, bgHeight);
+        } else {
+            background.draw(canvas);
+        }
         canvas.translate(-bgX, -bgY);
     }
+
+    // Use the palette selected for this app. Geometry here is paint only.
+    private void drawGlassKey(Canvas canvas, Drawable background, int width, int height) {
+        float dp = getResources().getDisplayMetrics().density;
+        float radius = Math.min(8f * dp, Math.min(width, height) * .24f);
+        float depth = dp * .8f;
+        boolean pressed = false;
+        for (int state : background.getState()) if (state == android.R.attr.state_pressed) pressed = true;
+        ColorType role = background == mActionKeyBackground ? ColorType.ACTION_KEY_BACKGROUND
+                : background == mFunctionalKeyBackground ? ColorType.FUNCTIONAL_KEY_BACKGROUND
+                : background == mSpacebarBackground ? ColorType.SPACE_BAR_BACKGROUND : ColorType.KEY_BACKGROUND;
+        int color = mColors.get(role);
+        float top = pressed ? depth : 0;
+        float bottom = height - depth + top;
+        if (!pressed) {
+            mGlassLight.setColor(mGlassDark ? 0x35000000 : 0x25000000);
+            canvas.drawRoundRect(0, depth, width, height, radius, radius, mGlassLight);
+        }
+        if (pressed) color = androidx.core.graphics.ColorUtils.blendARGB(color,
+                mGlassDark ? Color.WHITE : Color.BLACK, .17f);
+        mGlassLight.setColor(color);
+        canvas.drawRoundRect(0, top, width, bottom, radius, radius, mGlassLight);
+        if (mGlassHeight != height) {
+            mGlassHeight = height;
+            mGlassGlint.setShader(new android.graphics.LinearGradient(0, 0, 0, height,
+                    mGlassDark ? new int[]{0x50ffffff,0x31ffffff,0x24ffffff}
+                            : new int[]{0x69ffffff,0x28ffffff,0x06ffffff},
+                    new float[]{0,.07f,1}, android.graphics.Shader.TileMode.CLAMP));
+        }
+        mGlassGlint.setAlpha(role == ColorType.ACTION_KEY_BACKGROUND ? 72 :
+                role == ColorType.FUNCTIONAL_KEY_BACKGROUND ? 140 : 255);
+        canvas.drawRoundRect(0,top,width,bottom,radius,radius,mGlassGlint);
+    }
+    private final Paint mGlassGlint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     // Draw key top visuals.
     protected void onDrawKeyTopVisuals(@NonNull final Key key, @NonNull final Canvas canvas,
@@ -404,13 +451,15 @@ public class KeyboardView extends View {
                     paint.setTextSize(paint.getTextSize() * keyWidth * 0.72f / measured);
             } else if (this instanceof MainKeyboardView && label.length() == 1
                     && Character.isLetter(label.charAt(0))) {
-                paint.setTextSize(paint.getTextSize() * 0.96f);
+                paint.setTextSize(paint.getTextSize() * (mGlassKeys ? .92f : .96f));
             }
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
 
             // Vertical label text alignment.
             labelBaseline = centerY + labelCharHeight / 2.0f;
+            if (mGlassKeys && label.length() == 1 && Character.isLowerCase(label.charAt(0)))
+                labelBaseline -= keyHeight * .035f;
 
             // Horizontal label text alignment
             if (key.isAlignLabelOffCenter() && mShowsHints) {
