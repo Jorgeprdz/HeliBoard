@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.FileUtils
+import helium314.keyboard.latin.settings.IosGlassPreferences
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.IntentUtils
@@ -36,6 +37,23 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun BackgroundImagePref(setting: Setting, isLandscape: Boolean) {
+    // Shared across orientations. Show these once alongside the two background pickers.
+    if (!isLandscape) {
+        SliderPreference(
+            name = "Transparencia del fondo",
+            key = IosGlassPreferences.PREF_TRANSPARENCY,
+            default = IosGlassPreferences.DEFAULT_TRANSPARENCY,
+            range = 0f..40f, stepSize = 1,
+            description = { if (it == 0) "Opaco" else "$it%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+        SliderPreference(
+            name = "Intensidad del degradado",
+            key = IosGlassPreferences.PREF_GRADIENT,
+            default = IosGlassPreferences.DEFAULT_GRADIENT,
+            range = 0f..100f, stepSize = 1,
+            description = { if (it == 0) "Color uniforme" else "$it%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    }
     var showDayNightDialog by rememberSaveable { mutableStateOf(false) }
     var showSelectionDialog by rememberSaveable { mutableStateOf(false) }
     var showErrorDialog by rememberSaveable { mutableStateOf(false) }

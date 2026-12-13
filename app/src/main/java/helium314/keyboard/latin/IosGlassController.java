@@ -52,21 +52,20 @@ public final class IosGlassController {
                 && ((MonetKeyboardColors) colors).isByAppPaletteBound();
         final int base = appPalette ? colors.get(ColorType.MAIN_BACKGROUND)
                 : dark ? Color.rgb(31, 31, 33) : Color.rgb(242, 242, 247);
-        final int blur = IosGlassPreferences.resolveBlurRadiusDp(KtxKt.prefs(inputView.getContext()));
-        final WindowManager wm = (WindowManager) inputView.getContext()
-                .getSystemService(Context.WINDOW_SERVICE);
-        final boolean liveBlur = blur > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                && wm != null && wm.isCrossWindowBlurEnabled();
-        // Keep the source palette intact. A solid backing hides underlying text on
-        // devices without compositor blur. Derive the diffuse tint from the active app.
-        final int alpha = liveBlur ? (dark ? 208 : 216) : 255;
+        // Only the backing surface is translucent. Keycaps and legends stay opaque.
+        final SharedPreferences prefs = KtxKt.prefs(inputView.getContext());
+        final int alpha = IosGlassPreferences.panelAlpha(prefs.getInt(
+                IosGlassPreferences.PREF_TRANSPARENCY, IosGlassPreferences.DEFAULT_TRANSPARENCY));
+        final float strength = Math.min(100, Math.max(0, prefs.getInt(
+                IosGlassPreferences.PREF_GRADIENT, IosGlassPreferences.DEFAULT_GRADIENT))) / 100f;
         final int accent = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
-        final int tint = ColorUtils.blendARGB(base, accent, dark ? .22f : .67f);
-        final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f);
+        final int middle = ColorUtils.blendARGB(base, accent, dark ? .04f : .31f);
+        final int tint = ColorUtils.blendARGB(middle, accent, strength * (dark ? .19f : .52f));
+        final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f * strength);
         frost.setOrientation(GradientDrawable.Orientation.TL_BR);
         frost.setColors(new int[] {
                 ColorUtils.setAlphaComponent(tint, alpha),
-                ColorUtils.setAlphaComponent(ColorUtils.blendARGB(base, accent, dark ? .04f : .31f), alpha),
+                ColorUtils.setAlphaComponent(middle, alpha),
                 ColorUtils.setAlphaComponent(edge, alpha)
         });
         frost.setStroke(Math.max(1, Math.round(dp(inputView, .5f))),
