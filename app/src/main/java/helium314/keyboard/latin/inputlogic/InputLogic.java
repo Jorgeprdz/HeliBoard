@@ -583,6 +583,8 @@ public final class InputLogic {
         if (!processedEvent.isFunctionalKeyEvent()
                 && settingsValues.mSpacingAndPunctuations.isWordSeparator(processedEvent.getCodePoint())) {
             mLatinIME.onLocalWordBoundary();
+        } else if (!processedEvent.isFunctionalKeyEvent() && Character.isLetter(processedEvent.getCodePoint())) {
+            mLatinIME.onAiLetterTyped();
         }
         return inputTransaction;
     }

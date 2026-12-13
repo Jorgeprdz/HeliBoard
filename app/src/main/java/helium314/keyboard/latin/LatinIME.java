@@ -1572,6 +1572,11 @@ public class LatinIME extends InputMethodService implements
             mSuggestionStripView.setSuggestions(words,mRichImm.getCurrentSubtype().isRtlSubtype());
     }
     public void onAiInputSubmitted(){if(mAiKeyboardAssistant!=null)mAiKeyboardAssistant.onInputSubmitted();}
+    public void onAiLetterTyped() {
+        if (!helium314.keyboard.latin.ai.AiSettingsActivity.automaticNetworkAllowed(this)) return;
+        if (mAiKeyboardAssistant == null) mAiKeyboardAssistant = new AiKeyboardAssistant(this);
+        mAiKeyboardAssistant.scheduleAutomaticGemini();
+    }
     public void onLocalWordBoundary() {
         if (!helium314.keyboard.latin.ai.AiSettingsActivity.typingEnabled(this)) { return; }
         if (mAiKeyboardAssistant == null) mAiKeyboardAssistant = new AiKeyboardAssistant(this);

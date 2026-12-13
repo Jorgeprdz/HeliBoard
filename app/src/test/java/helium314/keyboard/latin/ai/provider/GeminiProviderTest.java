@@ -204,7 +204,9 @@ public abstract class GeminiProviderTest {
             String instruction = body.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text");
             assertTrue(instruction.contains("consultative")); if (operation == GeminiOperation.TRANSLATE) assertTrue(instruction.contains("English"));
             if (operation == GeminiOperation.AUTOMATIC_CORRECTION) {
-                assertTrue(instruction.contains("fewest edits"));
+                assertTrue(instruction.contains("Fix ALL clear typos"));
+                assertTrue(instruction.contains("Keep every correct word"));
+                assertTrue(instruction.contains("never add a final period"));
                 assertTrue(instruction.contains("Never complete"));
             }
             instructions.add(instruction);

@@ -20,8 +20,50 @@ public final class AutomaticCorrectionPolicy {
         while (right>left && Character.isWhitespace(source.charAt(right-1))) right--;
         return source.substring(0,left)+generated.trim()+source.substring(right);
     }
-    private static String typography(String value) {
-        return value.toLowerCase(Locale.ROOT).replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u').replaceAll("[.,¿?¡!:;]","");
+    private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{M}]+");
+    private static final Pattern NEGATIVE=Pattern.compile("(?iu)\\b(no|ni|sin|nunca|jamás|not|never|don't|can't|won't)\\b");
+    private static String phonetic(String word) {
+        return word.replace("qu","k").replace('v','b').replaceAll("c(?=[ei])","s").replace('z','s');
+    }
+    private static boolean closeTypo(String left,String right){
+        String a=phonetic(left), b=phonetic(right);
+        if(a.equals(b))return true;
+        if(Math.min(a.length(),b.length())<4 || Math.abs(a.length()-b.length())>1)return false;
+        int i=0;
+        while(i<a.length() && i<b.length() && a.charAt(i)==b.charAt(i))i++;
+        if(a.length()!=b.length())return a.substring(i+(a.length()>b.length()?1:0))
+            .equals(b.substring(i+(b.length()>a.length()?1:0)));
+        return a.substring(i+1).equals(b.substring(i+1)) ||
+            (i+1<a.length() && a.charAt(i)==b.charAt(i+1) && a.charAt(i+1)==b.charAt(i)
+                && a.substring(i+2).equals(b.substring(i+2)));
+    }
+    // Validate every aligned word before applying one reversible replacement.
+    private static boolean phrase(String source,String generated,LocalContextReviewer.Lexicon lexicon,Set<String> rejected){
+        if(source.equals(generated)||source.length()>320||source.trim().isEmpty()
+                ||source.matches("(?s).*[@/\\\\`_=<>].*")||vetoed(source,generated,rejected)
+                ||lexicon.rejected(source,generated))return false;
+        String skeleton="[.,¿?¡!:;]";
+        String left=WORD.matcher(source).replaceAll("#"),right=WORD.matcher(generated).replaceAll("#");
+        if(!left.replaceAll(skeleton,"").equals(right.replaceAll(skeleton,"")))return false;
+        if((NEGATIVE.matcher(source).find()||source.matches("(?s).*\\d.*"))&&!left.equals(right))return false;
+        Matcher a=WORD.matcher(source),b=WORD.matcher(generated);
+        int count=0;
+        while(a.find()){
+            if(!b.find())return false;
+            count++;
+            String original=a.group(), replacement=b.group();
+            if(original.equals(replacement))continue;
+            String x=original.toLowerCase(Locale.ROOT),y=replacement.toLowerCase(Locale.ROOT);
+            if(!original.equals(x)||(!replacement.equals(y)&&count!=1&&!generated.substring(0,b.start()).matches("(?s).*[.!?¿¡] *"))
+                ||lexicon.preserved(x)||lexicon.rejected(x,y)||vetoed(x,y,rejected)
+                ||NEGATIVE.matcher(x).matches()||NEGATIVE.matcher(y).matches())return false;
+            if(x.equals(y))continue;
+            if(x.contains("ñ")!=y.contains("ñ"))return false;
+            if(unaccented(x).equals(unaccented(y)))continue;
+            if(lexicon.valid(x)&&!phonetic(x).equals(phonetic(y)))return false;
+            if(!closeTypo(x,y))return false;
+        }
+        return count>=2&&!b.find();
     }
     private static List<String> protectedWords(String text){
         List<String> out=new ArrayList<>();Matcher m=PROTECTED.matcher(text);while(m.find())out.add(m.group());return out;
@@ -49,14 +91,9 @@ public final class AutomaticCorrectionPolicy {
         if(source==null||generated==null||source.isEmpty()||source.length()>512||generated.length()>640
             ||generated.trim().isEmpty())return null;
         generated=keepSpacing(source,generated);
-        if(source.length()<=100 && !source.equals(generated)
-            && source.matches("[a-záéíóúüñ ,¿?¡!:;.]+")
-            && generated.matches("[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ ,¿?¡!:;.]+")
-            && typography(source).equals(typography(generated))
-            && !lexicon.rejected(source,generated) && !vetoed(source,generated,rejected)
-            && preservedWords(source,lexicon).equals(preservedWords(generated,lexicon))
-            && protectedWords(source).isEmpty() && protectedWords(generated.toLowerCase(Locale.ROOT)).isEmpty())
-            return new LocalContextReviewer.Correction(0,source.length(),source,generated,"automatic-typography",0,true);
+        if(vetoed(source,generated,rejected))return null;
+        if(phrase(source,generated,lexicon,rejected))
+            return new LocalContextReviewer.Correction(0,source.length(),source,generated,"automatic-phrase",0,true);
         if(source.equals(generated)||source.matches("(?s).*[@/\\\\`_=<>].*")
             ||!protectedWords(source).equals(protectedWords(generated))
             ||!preservedWords(source,lexicon).equals(preservedWords(generated,lexicon)))return null;

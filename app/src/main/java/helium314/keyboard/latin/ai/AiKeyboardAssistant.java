@@ -34,8 +34,8 @@ public final class AiKeyboardAssistant {
         main.removeCallbacks(automaticDebounce); automaticGate.invalidate(); automaticGemini.cancel();
     }
     private String scheduledEngine = "";
-    private void scheduleAutomaticGemini() {
-        if(!AiSettingsActivity.automaticNetworkAllowed(ime)||typingProtected()||ime.hasAiComposition())return;
+    public void scheduleAutomaticGemini() {
+        if(!AiSettingsActivity.automaticNetworkAllowed(ime)||typingProtected())return;
         scheduledEngine = AiSettingsActivity.engine(ime);
         automaticGate.boundary(android.os.SystemClock.elapsedRealtime());
         main.removeCallbacks(automaticDebounce);
@@ -44,13 +44,14 @@ public final class AiKeyboardAssistant {
     private void runAutomaticGemini() {
         long now=android.os.SystemClock.elapsedRealtime();
         if(!scheduledEngine.equals(AiSettingsActivity.engine(ime))||!automaticGate.ready(now)||now<automaticRetryAfter||!AiSettingsActivity.automaticNetworkAllowed(ime)
-            ||typingProtected()||ime.hasAiComposition()||(strip!=null&&strip.isAiActive()))return;
+            ||typingProtected()||(strip!=null&&strip.isAiActive()))return;
         EditorSnapshot base=capture();
         if(base==null||base.start!=base.end||ime.getAiInputConnection().hasSlowInputConnection())return;
         CharSequence raw=ime.getAiInputConnection().getTextBeforeCursor(512,0);
         if(raw==null||raw.length()==0)return;
         String source=raw.toString();
-        if(!Character.isWhitespace(source.charAt(source.length()-1))&&".!?;:,".indexOf(source.charAt(source.length()-1))<0)return;
+        CharSequence suffix=ime.getCurrentInputConnection().getTextAfterCursor(1,0);
+        if(suffix==null||suffix.length()!=0||source.trim().indexOf(' ')<0 && Character.isLetter(source.charAt(source.length()-1)))return;
         source=AutomaticCorrectionPolicy.context(source,base.start);
         if(source.trim().length()<3||SensitiveInputPolicy.sensitiveText(source))return;
         final String engine=scheduledEngine;
@@ -64,7 +65,7 @@ public final class AiKeyboardAssistant {
                 new helium314.keyboard.latin.ai.provider.GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled();}public void onCancel(Runnable action){cancel.onCancel(action);}});
             complete[0]=result.complete;return result.text;
         },(value,error)->{
-            if(!engine.equals(AiSettingsActivity.engine(ime))||!AiSettingsActivity.automaticNetworkAllowed(ime)||typingProtected()||ime.hasAiComposition()||!base.matches(capture()))return;
+            if(!engine.equals(AiSettingsActivity.engine(ime))||!AiSettingsActivity.automaticNetworkAllowed(ime)||typingProtected()||!base.matches(capture()))return;
             CharSequence latest=ime.getAiInputConnection().getTextBeforeCursor(text.length(),0);
             if(latest==null||!text.contentEquals(latest))return;
             if(error!=null){
@@ -79,6 +80,10 @@ public final class AiKeyboardAssistant {
             }
             if(!complete[0]){AiSettingsActivity.setAutomaticStatus(ime,"Respuesta incompleta; se conserva tu texto");return;}
             helium314.keyboard.latin.ai.local.LocalContextReviewer.Correction correction=AutomaticCorrectionPolicy.choose(text,value,personalLexicon(),AiSettingsActivity.rejectedCorrections(ime));
+            if(correction!=null && ime.hasAiComposition()) {
+                ime.finishCompositionForVoice();
+                if(!base.matches(capture()))return;
+            }
             if(correction!=null&&applyBoundary(base,text,correction))AiSettingsActivity.setAutomaticStatus(ime,"Corrección automática aplicada");
             else AiSettingsActivity.setAutomaticStatus(ime,"Revisado; texto conservado");
         },35000);

@@ -23,6 +23,12 @@ public class AutomaticCorrectionPolicyTest {
         assertNull(AutomaticCorrectionPolicy.choose(original,result,lexicon,Collections.singleton(original+"→"+result)));
         assertEquals("no quiero ",corrected("no quiero ","Quiero."));
     }
+    @Test public void fixesWholePhraseInOneTransaction() {
+        assertEquals("Quiero escribir bien ",corrected("kiero escrbir bien ","Quiero escribir bien"));
+        assertEquals("Hoy voy a la oficina ",corrected("hoy boy a la ofisina ","Hoy voy a la oficina"));
+        assertEquals("Necesito el documento para el jueves",corrected("necesito el documnto para el juebes","Necesito el documento para el jueves"));
+        assertEquals("necesito el documnto para el juebes",corrected("necesito el documnto para el juebes","Necesito el documento para el juegos"));
+    }
     @Test public void automaticallyFixesTypoWithoutRewritingMessage() {
         assertEquals("quiero escribir bien ", corrected("quiero escrbir bien ","quiero escribir bien "));
     }
