@@ -121,8 +121,10 @@ object AiSettingsUi {
                         Action("Borrar clave", "Se conserva la escritura local y tus diccionarios") { clear = true }
                     }
                     "voice" -> {
-                        Toggle("Dictado desde el micrófono del teclado", "Literal: utiliza el motor instalado sin cambiar a nube silenciosamente.",
+                        Toggle("Dictado desde el micrófono del teclado", "Usa el motor del dispositivo salvo que autorices Gemini.",
                             AiSettingsActivity.dictationEnabled(activity)) { current.edit().putBoolean("dictation", it).apply() }
+                        Toggle("Pulir dictado local", "Quita vacilaciones iniciales, reconoce rectificaciones sencillas de días y números y puntúa al empezar un texto. Desactívalo para dictar literalmente.",
+                            AiSettingsActivity.polishLocal(activity)) { current.edit().putBoolean("polish_local", it).apply() }
                         Toggle("Dictado inteligente con Gemini",
                             "Activarlo autoriza enviar a Google el audio que grabes desde el micrófono para obtener texto limpio. La edición por voz también envía el texto que elijas editar. No activa la revisión automática y puede consumir cuota.",
                             AiSettingsActivity.intelligentDictation(activity) && current.getBoolean("voice_network_consent", false)) { on ->
@@ -131,7 +133,7 @@ object AiSettingsUi {
                         }
                         Action("Configurar conexión de Gemini") { activity.openSection("gemini") }
                         val names = mapOf("auto" to "Automático si el motor lo admite", "es-MX" to "Español México", "en-US" to "English US")
-                        Action("Idioma del dictado literal", names[language]) { languages = true }
+                        Action("Idioma del dictado local", names[language]) { languages = true }
                         Field("Vocabulario opcional", vocabulary, { vocabulary = it }, "Nombres y términos")
                         Info(status)
                         Action("Guardar opciones de voz") { status = activity.saveVoiceOptions(language, vocabulary) }
@@ -179,7 +181,7 @@ object AiSettingsUi {
         if (languages) ListPickerDialog(onDismissRequest = { languages = false },
             items = listOf("auto", "es-MX", "en-US"), selectedItem = language,
             onItemSelected = { language = it; languages = false },
-            title = { Text("Idioma del dictado literal") },
+            title = { Text("Idioma del dictado local") },
             getItemName = { TextName -> when (TextName) { "es-MX" -> "Español México"; "en-US" -> "English US"; else -> "Automático si el motor lo admite" } })
         if (clear) ConfirmationDialog(onDismissRequest = { clear = false },
             title = { Text(if (section == "advanced") "¿Borrar la clave de Gemini?" else "¿Borrar aprendizaje local?") },

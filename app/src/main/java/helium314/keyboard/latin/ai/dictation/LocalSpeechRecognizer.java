@@ -7,6 +7,7 @@ public final class LocalSpeechRecognizer implements AutoCloseable,RecognitionLis
  public interface Callback {void transcript(String text);void failed(int code);
   /** Replaces the keyboard-only provisional preview; never commit this to the editor. */
   default void partial(String text){}
+  default void ready(){}
  }
  private SpeechRecognizer recognizer;private final Callback callback;private final Handler main=new Handler(Looper.getMainLooper());
  private final Runnable deadline=()->failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT);
@@ -34,10 +35,22 @@ public final class LocalSpeechRecognizer implements AutoCloseable,RecognitionLis
   }
   return intent;
  }
+ public static String message(int code) {
+  switch(code) {
+   case SpeechRecognizer.ERROR_NO_MATCH: return "No entendí la frase. Intenta otra vez.";
+   case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "No se detectó voz.";
+   case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "El servicio de voz está ocupado.";
+   case SpeechRecognizer.ERROR_AUDIO: return "No se pudo leer el micrófono.";
+   case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "Revisa el permiso del micrófono.";
+   case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: return "Descarga el idioma para dictar sin conexión.";
+   case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED: return "El motor local no admite este idioma.";
+   default: return "Reconocimiento local no disponible ("+code+").";
+  }
+ }
  public void stop(){if(recognizer!=null)recognizer.stopListening();}
  private void failed(int code){close();callback.failed(code);}
  @Override public void close(){main.removeCallbacks(deadline);if(recognizer!=null){SpeechRecognizer old=recognizer;recognizer=null;old.cancel();old.destroy();}}
- public void onReadyForSpeech(Bundle params){}public void onBeginningOfSpeech(){}public void onRmsChanged(float rms){}public void onBufferReceived(byte[] buffer){}public void onEndOfSpeech(){}
+ public void onReadyForSpeech(Bundle params){if(recognizer!=null)callback.ready();}public void onBeginningOfSpeech(){}public void onRmsChanged(float rms){}public void onBufferReceived(byte[] buffer){}public void onEndOfSpeech(){}
  public void onError(int error){if(recognizer!=null)failed(error);}
  public void onResults(Bundle results){if(recognizer==null)return;ArrayList<String> values=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);close();if(values==null||values.isEmpty())callback.failed(SpeechRecognizer.ERROR_NO_MATCH);else callback.transcript(values.get(0));}
  public void onPartialResults(Bundle results){

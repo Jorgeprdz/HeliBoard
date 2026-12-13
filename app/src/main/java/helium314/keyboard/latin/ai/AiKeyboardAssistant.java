@@ -97,7 +97,7 @@ public final class AiKeyboardAssistant {
     private helium314.keyboard.latin.ai.dictation.SmartDictationController smartDictation;
     private long dictationTicket;
     private EditorSnapshot dictationBase;
-    private void startLocalDictation(){
+    private void startLocalDictation(final boolean polish){
         if(!AiSettingsActivity.dictationEnabled(ime)||privateField()){show("Dictado no disponible en este campo","Cerrar");return;}
         boolean permission=Build.VERSION.SDK_INT<23||ime.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;
         if(!permission){ime.startActivity(new Intent(ime,helium314.keyboard.latin.ai.dictation.DictationPermissionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return;}
@@ -108,18 +108,26 @@ public final class AiKeyboardAssistant {
         final long ticket=dictationTicket;
         try {
             speech=new helium314.keyboard.latin.ai.dictation.LocalSpeechRecognizer(ime,new helium314.keyboard.latin.ai.dictation.LocalSpeechRecognizer.Callback(){
+                public void ready(){
+                    if (ticket == dictationTicket && dictation.state() == helium314.keyboard.latin.ai.dictation.DictationSession.State.RECORDING)
+                        show("Escuchando en el dispositivo…","Detener dictado","Cancelar");
+                }
                 public void partial(String text){
-                    if(!privateField()&&AiSettingsActivity.dictationEnabled(ime)&&dictation.partial(ticket,capture(),text))
+                    if(dictation.state()==helium314.keyboard.latin.ai.dictation.DictationSession.State.RECORDING&&!privateField()&&AiSettingsActivity.dictationEnabled(ime)&&dictation.partial(ticket,capture(),text))
                         show(text.isEmpty()?"Escuchando…":text,"Detener dictado","Cancelar");
                 }
-                public void transcript(String text){dictation.stop(ticket);if(!privateField()&&AiSettingsActivity.dictationEnabled(ime)&&dictation.result(ticket,capture(),text)){
-                    EditorSnapshot base=dictationBase;finishAutomatic(base,text);
+                public void transcript(String text){if(ticket!=dictationTicket)return;dictation.stop(ticket);if(!privateField()&&AiSettingsActivity.dictationEnabled(ime)&&dictation.result(ticket,capture(),text)){
+                    EditorSnapshot base=dictationBase;
+                    String result = polish ? helium314.keyboard.latin.ai.dictation.LocalPolish.apply(
+                            text, base.start == 0 && !base.hasSelection()) : text;
+                    finishAutomatic(base,result);
                 }else reset(false);}
                 public void failed(int code){if(dictationTicket!=ticket)return;dictation.cancel();dictationBase=null;
                     if(speech!=null){speech.close();speech=null;}
-                    show("Dictado local no disponible ("+code+"). Revisa el motor y sus idiomas sin conexión.","Configurar voz local","Cerrar");}
+                    show(helium314.keyboard.latin.ai.dictation.LocalSpeechRecognizer.message(code),"Dictado local","Configurar voz local","Cerrar");}
             });
-            speech.start(AiSettingsActivity.dictationLanguage(ime),AiSettingsActivity.readVocabulary(ime));show("Escuchando en el dispositivo…","Detener dictado","Cancelar");
+            show("Preparando micrófono…","Cancelar");
+            speech.start(AiSettingsActivity.dictationLanguage(ime),AiSettingsActivity.readVocabulary(ime));
         }catch(RuntimeException e){if(speech!=null)speech.close();speech=null;dictation.cancel();dictationBase=null;show("Instala o configura un motor de reconocimiento sin conexión","Configurar voz local","Cerrar");}
     }
     private final helium314.keyboard.latin.ai.local.PersonalTypingStore personal;
@@ -700,7 +708,7 @@ public final class AiKeyboardAssistant {
             }
             public void mount(helium314.keyboard.latin.ai.dictation.DictationPanel panel){ime.showInternalInputPanel(panel);}
             public void dismiss(helium314.keyboard.latin.ai.dictation.DictationPanel panel){if(helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().getInternalInputPanel()==panel)ime.closeInternalInputPanel();}
-            public void literal(){startLocalDictation();}
+            public void literal(){startLocalDictation(false);}
             public void settings(){launch(new Intent(ime,AiSettingsActivity.class).putExtra("section","voice"));}
         });
     }
@@ -734,7 +742,7 @@ public final class AiKeyboardAssistant {
         if(smartDictation!=null)smartDictation.cancel();
         cancelAutomaticGemini();
         clearAutomaticUndo();
-        generation++; revision++;dictation.cancel();dictationBase=null;if(speech!=null){speech.close();speech=null;} session.cancel();localSession.cancel();main.removeCallbacks(localDebounce);localBase=null;localCorrection=null;localOriginal=null;localContext="";if(forgetWords){transitionCursor=-1;transitionPair="";lexicon.clear();rankedKeyboard=null;styleBoundary=-1;nativeSuggestions=null;}review.clear();edits.clear();undoText="";pendingAction="";tone="";
+        generation++; revision++;dictationTicket=-1;dictation.cancel();dictationBase=null;if(speech!=null){speech.close();speech=null;} session.cancel();localSession.cancel();main.removeCallbacks(localDebounce);localBase=null;localCorrection=null;localOriginal=null;localContext="";if(forgetWords){transitionCursor=-1;transitionPair="";lexicon.clear();rankedKeyboard=null;styleBoundary=-1;nativeSuggestions=null;}review.clear();edits.clear();undoText="";pendingAction="";tone="";
         if(reviewDialog!=null){AlertDialog old=reviewDialog;reviewDialog=null;old.dismiss();}
         selected = ""; proposed = ""; address = ""; phone = ""; clabe = ""; email = "";
         if (strip != null) strip.closeAiChoices();
@@ -804,14 +812,24 @@ public final class AiKeyboardAssistant {
             if(privateField()){show("Dictado no disponible en campos protegidos","Cerrar");return;}
             ime.finishCompositionForVoice();
             if(dictation.state()==helium314.keyboard.latin.ai.dictation.DictationSession.State.RECORDING){
-                dictation.stop(dictationTicket);if(speech!=null)speech.stop();return;
+                if (speech != null && dictation.stop(dictationTicket)) {
+                    show("Procesando en el dispositivo…", "Cancelar");
+                    speech.stop();
+                }
+                return;
             }
             if(smartDictation!=null&&smartDictation.active()){smartDictation.cancel();return;}
-            reset(false);strip=view;if(AiSettingsActivity.intelligentDictation(ime))smartDictation.start(false);else startLocalDictation();return;
+            reset(false);strip=view;if(AiSettingsActivity.intelligentDictation(ime))smartDictation.start(false);else startLocalDictation(AiSettingsActivity.polishLocal(ime));return;
         }
         if("Configurar voz local".equals(action)){launch(new Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS));return;}
-        if("Dictado local".equals(action)){startLocalDictation();return;}
-        if("Detener dictado".equals(action)){dictation.stop(dictationTicket);if(speech!=null)speech.stop();return;}
+        if("Dictado local".equals(action)){startLocalDictation(false);return;}
+        if ("Detener dictado".equals(action)) {
+            if (speech != null && dictation.stop(dictationTicket)) {
+                show("Procesando en el dispositivo…", "Cancelar");
+                speech.stop();
+            }
+            return;
+        }
         if ("IA".equals(action)) {
             reset(false);strip=view;
             if(!currentSelection().isEmpty())show("Corregir", "Reescribir", "Traducir", "Cerrar");

@@ -51,18 +51,26 @@ public final class SmartDictationController implements AutoCloseable {
         ticket=lease.begin(base,true,false);final long token=ticket;
         if(token<0){error("No se pudo iniciar el dictado.");return;}
         try{
-            capture=new RamblrAudioCapture(ime);panel.listening(editing);
+            capture=new RamblrAudioCapture(ime);
             if(!capture.start(new RamblrAudioCapture.Callback(){
                 public void audio(File file){
-                    if(panel==null||token!=ticket||!valid()){file.delete();return;}
-                    lease.stop(token);audio=file;panel.processing();transcribe(token,file);
+                    if (panel == null || token != ticket) { file.delete(); return; }
+                    if (!valid()) { file.delete(); cancel(); return; }
+                    // Manual stop has already transitioned. The time limit fires independently.
+                    if (lease.state() == DictationSession.State.RECORDING) lease.stop(token);
+                    if (lease.state() != DictationSession.State.TRANSCRIBING || audio != null) {
+                        file.delete();
+                        return;
+                    }
+                    audio=file;panel.processing();transcribe(token,file);
                 }
                 public void failed(){if(panel!=null&&token==ticket)error("No se pudo capturar el audio. Puedes volver a dictar o usar dictado literal.");}
-            }))error("El micrófono no está disponible.");
+            })) error("El micrófono no está disponible.");
+            else panel.listening(editing);
         }catch(RuntimeException failure){error("No se pudo iniciar el micrófono.");}
     }
     private boolean valid(){return panel!=null&&base!=null&&!host.protectedField()&&AiSettingsActivity.voiceNetworkAllowed(ime)&&base.matches(host.capture());}
-    private void finishCapture(){if(panel!=null&&capture!=null&&lease.state()==DictationSession.State.RECORDING){panel.processing();lease.stop(ticket);capture.stop();}}
+    private void finishCapture(){if(panel!=null&&capture!=null&&lease.stop(ticket)){panel.processing();capture.stop();}}
     private void transcribe(long token,File file){
         final EditorSnapshot expected=base;final boolean edit=editing;final String source=draft;
         final String key=AiSettingsActivity.readKey(ime),model=AiSettingsActivity.readModel(ime);
@@ -78,7 +86,8 @@ public final class SmartDictationController implements AutoCloseable {
             }finally{file.delete();}
         },(unused,failure)->{
             if(audio==file)audio=null;
-            if(token!=ticket||!valid()||!expected.matches(host.capture()))return;
+            if (token != ticket || panel == null) return;
+            if (!valid() || !expected.matches(host.capture())) { cancel(); return; }
             if(failure!=null){String reason=failure instanceof GeminiProvider.ProviderException?((GeminiProvider.ProviderException)failure).error.name():"CONNECTION_CHECK";error(AiConnectionStatus.explain(reason));return;}
             GeminiProvider.VoiceResult value=response.get();if(value==null){error("No se recibió una transcripción completa.");return;}
             String result=edit?(VoiceEditPolicy.acceptEdit(source,value.transcript,value.text)?value.text:null):VoiceEditPolicy.dictation(value.transcript,value.text);

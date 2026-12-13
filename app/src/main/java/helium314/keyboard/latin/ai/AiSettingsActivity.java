@@ -123,6 +123,9 @@ public class AiSettingsActivity extends androidx.activity.ComponentActivity {
         } catch (Exception ignored) { return false; }
     }
 
+    public static boolean polishLocal(Context ctx) {
+        return ctx.getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("polish_local", true);
+    }
     public static boolean intelligentDictation(Context ctx){return "intelligent".equals(ctx.getSharedPreferences(PREF,MODE_PRIVATE).getString("dictation_mode","literal"));}
     public static boolean voiceNetworkAllowed(Context ctx){return dictationEnabled(ctx)&&intelligentDictation(ctx)&&userUnlocked(ctx)&&ctx.getSharedPreferences(PREF,MODE_PRIVATE).getBoolean("voice_network_consent",false);}
     private SharedPreferences preferences(){return getSharedPreferences(PREF,MODE_PRIVATE);}

@@ -2011,7 +2011,12 @@ public class LatinIME extends InputMethodService implements
         if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
         if (!(panel instanceof helium314.keyboard.keyboard.gifs.InternalInputPanel))
             throw new IllegalArgumentException("Internal panel must own its input lifecycle");
-        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
+        // Voice entry already reset the assistant before acquiring its recording lease.
+        // A panel mount is not an editor transition. Keep real focus-loss cleanup intact.
+        if (mAiKeyboardAssistant != null
+                && !(panel instanceof helium314.keyboard.latin.ai.dictation.DictationPanel)) {
+            mAiKeyboardAssistant.onNewEditor();
+        }
         mKeyboardSwitcher.showInternalInputPanel(panel);
     }
 
