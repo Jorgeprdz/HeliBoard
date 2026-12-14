@@ -212,8 +212,11 @@ fun CharSequence.isValidNumber(): Boolean {
 }
 
 fun String.decapitalize(locale: Locale): String {
-    if (isEmpty() || !this[0].isUpperCase()) return this
-    return replaceFirstChar { it.lowercase(locale) }
+    if (isEmpty()) return this
+    val first = Character.codePointAt(this, 0)
+    if (!Character.isUpperCase(first)) return this
+    val end = Character.charCount(first)
+    return substring(0, end).lowercase(locale) + substring(end)
 }
 
 fun encodeBase36(string: String): String = BigInteger(string.toByteArray()).toString(36)
@@ -254,7 +257,9 @@ fun mightBeEmoji(text: CharSequence): Boolean {
 fun isEmoji(c: Int): Boolean = mightBeEmoji(c) && isEmoji(newSingleCodePointString(c))
 
 /** returns whether the text is a single emoji or a single regional indicator */
-fun isEmoji(text: CharSequence): Boolean = text.isSingleRegionalIndicator // not recognized by singleEmojiRegex
+fun isEmoji(text: CharSequence): Boolean = text.isSingleRegionalIndicator
+        || (text.length == 4 && Character.codePointAt(text, 0) in 0x1F1E6..0x1F1FF
+            && Character.codePointAt(text, 2) in 0x1F1E6..0x1F1FF)
         || (text.toString().isSingleGrapheme && mightBeEmoji(text) && text.matches(singleEmojiRegex))
 
 private val CharSequence.isSingleRegionalIndicator: Boolean

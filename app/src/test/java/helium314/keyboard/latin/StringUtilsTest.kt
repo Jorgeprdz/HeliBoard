@@ -10,6 +10,7 @@ import helium314.keyboard.latin.common.endsWithWordCodepoint
 import helium314.keyboard.latin.common.getFullEmojiAtEnd
 import helium314.keyboard.latin.common.getTouchedWordRange
 import helium314.keyboard.latin.common.isEmoji
+import helium314.keyboard.latin.common.decapitalize
 import helium314.keyboard.latin.common.isSingleGrapheme
 import helium314.keyboard.latin.common.moveStepsToCharCount
 import helium314.keyboard.latin.common.nonWordCodePointAndNoSpaceBeforeCursor
@@ -165,7 +166,16 @@ class StringUtilsTest {
         assertEquals("\uD83C\uDFFC", getFullEmojiAtEnd("\uD83C\uDF84\uD83C\uDFFC")) // 🎄🏼
     }
 
+    @Test fun supplementaryCase() {
+        val locale = java.util.Locale.US
+        assertTrue("".decapitalize(locale).isEmpty())
+        assertTrue("𐐀abc".decapitalize(locale) == "𐐨abc")
+        assertTrue("Árbol".decapitalize(locale) == "árbol")
+    }
+
     @Test fun isEmojiDetectsSingleEmojis() {
+        assertTrue(isEmoji("🇦🇧"))
+        assertTrue(!isEmoji("🇦🇧🇨"))
         assert(isEmoji("🎄"))
         assert(!isEmoji("🎄🎄"))
         assert(!isEmoji("🎄🏼"))
