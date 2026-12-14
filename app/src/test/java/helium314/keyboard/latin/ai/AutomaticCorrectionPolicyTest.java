@@ -16,6 +16,13 @@ public class AutomaticCorrectionPolicyTest {
         LocalContextReviewer.Correction c=AutomaticCorrectionPolicy.choose(source,generated,lexicon,Collections.emptySet());
         return c==null?source:source.substring(0,c.start)+c.replacement+source.substring(c.end);
     }
+    @Test public void numericPunctuationMustRemainExact() {
+        for (String[] pair : new String[][]{
+                {"son 12.50", "son 12,50"}, {"a las 8:30", "a las 8.30"},
+                {"bajo -15", "bajo 15"}, {"pago 15%", "pago 15"},
+                {"pago 1 200", "pago 1,200"}})
+            assertEquals(pair[0], corrected(pair[0],pair[1]));
+    }
     @Test public void typographyRetainsBoundarySpaceAndUndoVeto() {
         String original="hola mundo como estas ";
         String result="Hola, mundo. ¿Cómo estás? ";

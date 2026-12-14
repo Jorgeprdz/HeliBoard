@@ -1784,27 +1784,25 @@ class InputLogicTest {
 
     // always need to handle messages for proper simulation
     private fun handleMessages() {
-        while (messages.isNotEmpty()) {
-            latinIME.mHandler.handleMessage(messages.first())
-            messages.removeAt(0)
-        }
-        while (delayedMessages.isNotEmpty()) {
-            val msg = delayedMessages.first()
-            if (msg.what != 2) // MSG_UPDATE_SUGGESTION_STRIP, we want to ignore it because it's irrelevant and has a 500 ms timeout
-                latinIME.mHandler.handleMessage(delayedMessages.first())
-            delayedMessages.removeAt(0)
-            // delayed messages may post further messages, handle before next delayed message
-            while (messages.isNotEmpty()) {
-                latinIME.mHandler.handleMessage(messages.first())
-                messages.removeAt(0)
+        // Producers run on worker threads. Observe both queues in a single critical section
+        // and dispatch outside it so handlers may enqueue follow-up work.
+        var processed = 0
+        while (true) {
+            val msg = synchronized(messages) {
+                when {
+                    messages.isNotEmpty() -> messages.removeAt(0)
+                    delayedMessages.isNotEmpty() -> delayedMessages.removeAt(0).takeUnless { it.what == 2 }
+                    else -> {
+                        assertEquals(0, messages.size)
+                        assertEquals(0, delayedMessages.size)
+                        return
+                    }
+                }
             }
+            check(++processed <= 10000) { "Message loop did not drain: ${msg?.let { r25Describe(it) }}" }
+            // Delayed MSG_UPDATE_SUGGESTION_STRIP is deliberately ignored as before.
+            if (msg != null) latinIME.mHandler.handleMessage(msg)
         }
-        if (messages.isNotEmpty() || delayedMessages.isNotEmpty()) {
-            System.err.println("R25_PENDING_IMMEDIATE " + messages.joinToString(" | ") { r25Describe(it) })
-            System.err.println("R25_PENDING_DELAYED " + delayedMessages.joinToString(" | ") { r25Describe(it) })
-        }
-        assertEquals(0, messages.size)
-        assertEquals(0, delayedMessages.size)
     }
 
 }
@@ -1839,12 +1837,12 @@ class ShadowHandler {
     @Implementation
     fun sendMessage(message: Message) {
         r25Capture(message, "sendMessage")
-        messages.add(message)
+        synchronized(messages) { messages.add(message) }
     }
     @Implementation
     fun sendMessageDelayed(message: Message, delay: Long) {
         r25Capture(message, "sendMessageDelayed delayMs=" + delay)
-        delayedMessages.add(message)
+        synchronized(messages) { delayedMessages.add(message) }
     }
 }
 

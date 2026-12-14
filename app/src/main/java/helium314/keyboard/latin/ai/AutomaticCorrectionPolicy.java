@@ -92,10 +92,19 @@ public final class AutomaticCorrectionPolicy {
         List<String> out=new ArrayList<>();Matcher words=Pattern.compile("[\\p{L}\\p{M}]+").matcher(text);
         while(words.find()){String word=words.group().toLowerCase(Locale.ROOT);if(lexicon.preserved(word))out.add(word);}return out;
     }
+    // Do not allow punctuation-only edits to change decimal amounts, times or identifiers.
+    private static final Pattern NUMBER = Pattern.compile("[+−-]?\\p{N}+(?:[.,:/-]\\p{N}+)*%?");
+    private static boolean sameNumbers(String source, String generated) {
+        Matcher a = NUMBER.matcher(source), b = NUMBER.matcher(generated);
+        while (a.find()) if (!b.find() || !a.group().equals(b.group())) return false;
+        return !b.find();
+    }
+
     public static LocalContextReviewer.Correction choose(String source,String generated,
             LocalContextReviewer.Lexicon lexicon,Set<String> rejected){
         if(source==null||generated==null||source.isEmpty()||source.length()>512||generated.length()>640
             ||generated.trim().isEmpty())return null;
+        if (!sameNumbers(source, generated)) return null;
         generated=keepSpacing(source,generated);
         if(vetoed(source,generated,rejected))return null;
         if(phrase(source,generated,lexicon,rejected))

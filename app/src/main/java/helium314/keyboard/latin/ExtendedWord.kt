@@ -16,9 +16,12 @@ internal object ExtendedWord {
         return committed.subSequence(start, end).toString()
     }
 
+    fun allowCorrection(enabled: Boolean, prefix: String) = enabled && prefix.isEmpty()
+
     fun completion(prefix: String, typed: String, candidate: String): String? {
         if (prefix.isEmpty() || typed.isEmpty() || !candidate.startsWith(prefix + typed, ignoreCase = true)) return null
-        val suffix = candidate.drop(prefix.length)
+        // Keep the exact capitalization of both the committed and composing portions.
+        val suffix = typed + candidate.drop(prefix.length + typed.length)
         return suffix.takeIf { it.length > typed.length && it.all(Char::isLetterOrDigit) }
     }
 }
