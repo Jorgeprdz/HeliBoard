@@ -28,18 +28,18 @@ fun OneUiSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    colors: SwitchColors = SwitchDefaults.colors(uncheckedTrackColor = Color(0xff999999)),
+    colors: SwitchColors = SwitchDefaults.colors(uncheckedTrackColor = Color(0xff808080)),
 ) {
     val position by animateFloatAsState(if (checked) 1f else 0f, label = "switch")
     // Material's unchecked container can equal our card surface; keep the off track visible.
     val track = if (checked) colors.checkedTrackColor
-        else if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xff555555)
-        else Color(0xff999999)
+        else if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xff777777)
+        else Color(0xff808080)
     Box(
-        modifier.size(52.dp, 48.dp).toggleable(
-            value = checked, enabled = enabled && onCheckedChange != null,
-            role = Role.Switch, onValueChange = { onCheckedChange?.invoke(it) },
-        ),
+        modifier.size(52.dp, 48.dp).then(if (onCheckedChange == null) Modifier else Modifier.toggleable(
+            value = checked, enabled = enabled,
+            role = Role.Switch, onValueChange = { onCheckedChange(it) },
+        )),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(46.dp, 28.dp)) {

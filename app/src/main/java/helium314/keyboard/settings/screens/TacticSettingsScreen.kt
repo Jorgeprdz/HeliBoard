@@ -3,6 +3,8 @@ package helium314.keyboard.settings.screens
 
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import helium314.keyboard.settings.preferences.PreferenceCategory
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -27,16 +29,16 @@ fun TacticSettingsScreen(group: String, onClickBack: () -> Unit, navigate: (Stri
     (context.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()?.value
     val title = when (group) {
         "writing" -> "Idiomas y escritura"
-        "look" -> "Apariencia y preferencias"
+        "look" -> "Apariencia y respuesta"
         "tools" -> "Herramientas"
         "privacy" -> "Privacidad y datos"
-        else -> "Avanzado y acerca de"
+        else -> "Avanzado"
     }
     fun ai(section: String) {
         context.startActivity(Intent(context, AiSettingsActivity::class.java).putExtra("section", section))
     }
     SearchSettingsScreen(onClickBack, title, emptyList()) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())) {
             @Composable fun link(label: String, description: String, destination: String) {
                 Preference(name = label, description = description, onClick = { navigate(destination) }) { NextScreenIcon() }
             }
@@ -53,9 +55,11 @@ fun TacticSettingsScreen(group: String, onClickBack: () -> Unit, navigate: (Stri
                 }
                 "look" -> {
                     link("Apariencia del teclado", "Tema, colores y tamaño", SettingsDestination.Appearance)
+                    PreferenceCategory("Teclas visibles")
                     setting(Settings.PREF_SHOW_NUMBER_ROW)
                     setting(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY)
                     setting(Settings.PREF_SHOW_EMOJI_KEY)
+                    PreferenceCategory("Al pulsar")
                     setting(Settings.PREF_VIBRATE_ON)
                     setting(Settings.PREF_SOUND_ON)
                 }
@@ -64,6 +68,7 @@ fun TacticSettingsScreen(group: String, onClickBack: () -> Unit, navigate: (Stri
                     Preference(name = "Dictado", description = "Dictado literal o inteligente", onClick = { ai("voice") }) { NextScreenIcon() }
                     setting(Settings.PREF_SUGGEST_EMOJIS)
                     setting(Settings.PREF_INLINE_EMOJI_SEARCH)
+                    PreferenceCategory("Portapapeles")
                     setting(Settings.PREF_ENABLE_CLIPBOARD_HISTORY)
                     setting(Settings.PREF_CLIPBOARD_HISTORY_RETENTION_TIME)
                     setting(Settings.PREF_CLIPBOARD_HISTORY_PINNED_FIRST)
@@ -76,6 +81,7 @@ fun TacticSettingsScreen(group: String, onClickBack: () -> Unit, navigate: (Stri
                     setting(Settings.PREF_KEY_USE_PERSONALIZED_DICTS)
                     setting(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT)
                     Preference(name = "Privacidad de la asistencia", description = "Aplicaciones excluidas y aprendizaje local", onClick = { ai("privacy") }) { NextScreenIcon() }
+                    PreferenceCategory("Respaldo local")
                     setting(SettingsWithoutKey.BACKUP_RESTORE)
                 }
                 else -> {

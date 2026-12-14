@@ -17,7 +17,7 @@ public final class PanelViews {
  public static TextView label(Context c,String text){TextView v=new TextView(c);v.setText(text);v.setTextColor(AiMenuTheme.resolveKeyboard(c).onSurface);v.setTextSize(15);v.setPadding(dp(c,8),dp(c,3),dp(c,8),dp(c,3));return v;}
  public static LinearLayout row(Context c){LinearLayout v=new LinearLayout(c);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(android.view.Gravity.CENTER_VERTICAL);return v;}
  public static Button button(LinearLayout row,String text,Runnable action){
-  Button b=new Button(row.getContext());b.setText(text);b.setAllCaps(false);b.setTextColor(AiMenuTheme.resolveKeyboard(row.getContext()).onSurface);b.setTextSize(13);b.setMinHeight(dp(row.getContext(),40));b.setMinimumHeight(dp(row.getContext(),40));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(row.getContext(),4),dp(row.getContext(),4),dp(row.getContext(),4),dp(row.getContext(),4));b.setMaxLines(2);
+  Button b=new Button(row.getContext());b.setText(text);b.setAllCaps(false);b.setTextColor(AiMenuTheme.resolveKeyboard(row.getContext()).onSurface);b.setTextSize(13);b.setMinHeight(dp(row.getContext(),48));b.setMinimumHeight(dp(row.getContext(),48));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(row.getContext(),4),dp(row.getContext(),4),dp(row.getContext(),4),dp(row.getContext(),4));if ("ABC".equals(text)) b.setContentDescription("Volver al teclado");
   GradientDrawable bg=new GradientDrawable();bg.setColor(AiMenuTheme.resolveKeyboard(row.getContext()).surface);bg.setCornerRadius(dp(row.getContext(),20));int ink = AiMenuTheme.resolveKeyboard(row.getContext()).onSurface;
   b.setTextColor(new android.content.res.ColorStateList(
           new int[][] { {-android.R.attr.state_enabled}, {} },

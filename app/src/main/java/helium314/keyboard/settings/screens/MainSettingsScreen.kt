@@ -62,17 +62,17 @@ fun MainSettingsScreen(
             ) {
                 Preference(name = "Idiomas y escritura", description = enabledSubtypes.joinToString(", ") { it.displayName() },
                     onClick = onClickWriting, icon = R.drawable.ic_settings_languages) { NextScreenIcon() }
-                Preference(name = "Apariencia y preferencias", description = "Tema, tamaño, sonido y vibración",
+                Preference(name = "Apariencia y respuesta", description = "Tema, tamaño, sonido y vibración",
                     onClick = onClickLook, icon = R.drawable.ic_settings_appearance) { NextScreenIcon() }
                 Preference(name = "Herramientas", description = "Portapapeles, emojis, GIF y dictado",
-                    onClick = onClickTools, icon = R.drawable.ic_settings_toolbar) { NextScreenIcon() }
+                    onClick = onClickTools, icon = R.drawable.ic_settings_advanced) { NextScreenIcon() }
                 val context = LocalContext.current
-                Preference(name = "Asistente IA", description = "Elige el proveedor y configura la asistencia", onClick = {
+                Preference(name = "Asistente IA", description = "Proveedor, corrección y voz", onClick = {
                     context.startActivity(android.content.Intent(context, helium314.keyboard.latin.ai.AiSettingsActivity::class.java))
-                }, icon = R.drawable.ic_settings_correction) { NextScreenIcon() }
+                }, icon = R.drawable.ic_ai_sparkles) { NextScreenIcon() }
                 Preference(name = "Privacidad y datos", description = "Aprendizaje, exclusiones y respaldos",
-                    onClick = onClickPrivacy, icon = R.drawable.ic_settings_advanced) { NextScreenIcon() }
-                Preference(name = "Avanzado y acerca de", description = "Controles detallados, versión y licencias",
+                    onClick = onClickPrivacy, icon = R.drawable.sym_keyboard_incognito_lxx) { NextScreenIcon() }
+                Preference(name = "Avanzado", description = "Controles detallados, versión y licencias",
                     onClick = onClickMore, icon = R.drawable.ic_settings_about) { NextScreenIcon() }
             }
         }

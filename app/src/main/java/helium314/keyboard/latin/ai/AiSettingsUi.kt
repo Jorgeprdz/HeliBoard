@@ -62,8 +62,8 @@ object AiSettingsUi {
     }
 
     @Composable private fun Toggle(title: String, description: String, checked: Boolean, change: (Boolean) -> Unit) {
-        Preference(name = title, description = description, onClick = { change(!checked) }) {
-            OneUiSwitch(checked = checked, onCheckedChange = change)
+        Preference(name = title, description = description, checkedState = checked, onClick = { change(!checked) }) {
+            OneUiSwitch(checked = checked, onCheckedChange = null)
         }
     }
 

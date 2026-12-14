@@ -72,6 +72,7 @@ fun SwitchPreference(
         name = name,
         onClick = { switched(!value) },
         modifier = modifier,
+        checkedState = value,
         description = description
     ) {
         Switch(
@@ -80,7 +81,7 @@ fun SwitchPreference(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
             ),
-            onCheckedChange = { switched(it) },
+            onCheckedChange = null,
         )
     }
 }

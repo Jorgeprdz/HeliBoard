@@ -3,6 +3,9 @@ package helium314.keyboard.settings.preferences
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -53,24 +56,28 @@ fun Preference(
     modifier: Modifier = Modifier,
     description: String? = null,
     @DrawableRes icon: Int? = null,
+    checkedState: Boolean? = null,
     value: @Composable (RowScope.() -> Unit)? = null,
 ) {
+    val compact = LocalConfiguration.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp < 360
+    val interaction = if (checkedState == null) Modifier.clickable { onClick() }
+        else Modifier.toggleable(checkedState, role = Role.Switch) { onClick() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .clickable { onClick() }
+            .then(interaction)
             .heightIn(min = if (description == null) 64.dp else 76.dp)
-            .padding(vertical = 14.dp, horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.large),
+            .padding(vertical = 14.dp, horizontal = if (compact) 12.dp else 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) SettingsCategoryIcon(icon, name)
+        if (icon != null) SettingsCategoryIcon(icon)
         Column(modifier = Modifier.weight(1f)) {
             Text(text = name, style = MaterialTheme.typography.bodyLarge)
-            if (description != null) {
+            if (!description.isNullOrBlank()) {
                 CompositionLocalProvider(
                     LocalTextStyle provides MaterialTheme.typography.bodyMedium,
                     LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant

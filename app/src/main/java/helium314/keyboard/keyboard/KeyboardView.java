@@ -395,7 +395,7 @@ public class KeyboardView extends View {
     private void drawGlassKey(Canvas canvas, Drawable background, int width, int height) {
         float dp = getResources().getDisplayMetrics().density;
         float radius = Math.min(8f * dp, Math.min(width, height) * .24f);
-        float depth = dp * .8f;
+        float depth = dp * (mGlassDark ? .55f : .8f);
         boolean pressed = false;
         for (int state : background.getState()) if (state == android.R.attr.state_pressed) pressed = true;
         ColorType role = background == mActionKeyBackground ? ColorType.ACTION_KEY_BACKGROUND
@@ -405,7 +405,7 @@ public class KeyboardView extends View {
         float top = pressed ? depth : 0;
         float bottom = height - depth + top;
         if (!pressed) {
-            mGlassLight.setColor(mGlassDark ? 0x35000000 : 0x25000000);
+            mGlassLight.setColor(mGlassDark ? 0x25000000 : 0x25000000);
             canvas.drawRoundRect(0, depth, width, height, radius, radius, mGlassLight);
         }
         if (pressed) color = androidx.core.graphics.ColorUtils.blendARGB(color,
@@ -415,7 +415,7 @@ public class KeyboardView extends View {
         if (mGlassHeight != height) {
             mGlassHeight = height;
             mGlassGlint.setShader(new android.graphics.LinearGradient(0, 0, 0, height,
-                    mGlassDark ? new int[]{0x50ffffff,0x31ffffff,0x24ffffff}
+                    mGlassDark ? new int[]{0x40ffffff,0x30ffffff,0x27ffffff}
                             : new int[]{0x69ffffff,0x28ffffff,0x06ffffff},
                     new float[]{0,.07f,1}, android.graphics.Shader.TileMode.CLAMP));
         }

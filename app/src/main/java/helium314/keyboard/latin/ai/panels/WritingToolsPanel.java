@@ -55,7 +55,13 @@ public final class WritingToolsPanel extends LinearLayout implements InternalInp
     }
     private void row(LinearLayout body, String... items) {
         LinearLayout row = PanelViews.row(getContext());
+        int columns = getResources().getConfiguration().fontScale >= 1.3f ? 2 : 3;
+        if (getResources().getConfiguration().fontScale >= 1.8f) columns = 1;
         for (int i = 0; i < items.length; i += 2) {
+            if (i > 0 && (i / 2) % columns == 0) {
+                body.addView(row);
+                row = PanelViews.row(getContext());
+            }
             String action = items[i+1];
             PanelViews.button(row, items[i], () -> choose(action));
         }

@@ -161,7 +161,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         toolbarExpandKey.layoutParams.height = toolbarHeight
         toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
         colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
-        toolbarExpandKey.setColorFilter(colors.get(ColorType.TOOL_BAR_KEY))
+        tintExpandButton(toolbarExpandKey, colors)
         toolbarExpandKey.background.alpha = 0
 
         // background indicator for pinned keys
@@ -807,6 +807,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     companion object {
+        // The arrow drawable is installed later by updateKeys. Tint the view itself.
+        internal fun tintExpandButton(button: ImageButton, colors: Colors) {
+            button.setColorFilter(colors.get(ColorType.TOOL_BAR_KEY))
+        }
         @JvmField
         var DEBUG_SUGGESTIONS = false
         private const val DEBUG_INFO_TEXT_SIZE_IN_DIP = 6.5f
