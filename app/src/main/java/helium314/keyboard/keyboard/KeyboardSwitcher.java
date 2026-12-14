@@ -388,7 +388,7 @@ public final class KeyboardSwitcher {
         // @see #getVisibleKeyboardView() and
         // @see LatinIME#onComputeInset(android.inputmethodservice.InputMethodService.Insets)
         mMainKeyboardFrame.setVisibility(visibility);
-        mKeyboardViewWrapper.setVisibility(Settings.getInstance().readShowToolbarOnly() ? View.GONE : View.VISIBLE);
+        mKeyboardViewWrapper.setVisibility(Settings.getInstance().readShowToolbarOnly() && toggleState == KeyboardSwitchState.OTHER ? View.GONE : View.VISIBLE);
         mEmojiPalettesView.setVisibility(View.GONE);
         mEmojiPalettesView.stopEmojiPalettes();
         mEmojiTabStripView.setVisibility(View.GONE);
@@ -425,7 +425,8 @@ public final class KeyboardSwitcher {
 
     public KeyboardSwitchState getKeyboardSwitchState() {
         if (mInternalInputPanel != null) return KeyboardSwitchState.OTHER;
-        boolean hidden = !isShowingEmojiPalettes() && !isShowingClipboardHistory()
+        boolean hidden = (getStripContainer() == null || !getStripContainer().isShown())
+                && !isShowingEmojiPalettes() && !isShowingClipboardHistory()
                 && (mKeyboardLayoutSet == null
                 || mKeyboardView == null
                 || !mKeyboardView.isShown());
@@ -445,8 +446,10 @@ public final class KeyboardSwitcher {
         KeyboardSwitchState currentState = getKeyboardSwitchState();
         Log.w(TAG, "onToggleKeyboard() : Current = " + currentState + " : Toggle = " + toggleState);
         if (currentState == toggleState) {
-            mLatinIME.stopShowingInputView();
-            mLatinIME.hideWindow();
+            if (!Settings.getInstance().readShowToolbarOnly()) {
+                mLatinIME.stopShowingInputView();
+                mLatinIME.hideWindow();
+            }
             resetKeyboardStateToAlphabet();
         } else {
             mLatinIME.startShowingInputView(true);
@@ -799,6 +802,8 @@ public final class KeyboardSwitcher {
 
         @Override
         public void setEmojiKeyboard() {
+            if (mKeyboardViewWrapper == null) return;
+            mKeyboardViewWrapper.setVisibility(View.VISIBLE);
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setEmojiKeyboard");
             }
@@ -819,6 +824,8 @@ public final class KeyboardSwitcher {
 
         @Override
         public void setClipboardKeyboard() {
+            if (mKeyboardViewWrapper == null) return;
+            mKeyboardViewWrapper.setVisibility(View.VISIBLE);
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setClipboardKeyboard");
             }

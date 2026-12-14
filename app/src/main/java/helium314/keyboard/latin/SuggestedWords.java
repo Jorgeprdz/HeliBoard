@@ -200,7 +200,7 @@ public class SuggestedWords {
                 + " words=" + Arrays.toString(mSuggestedWordInfoList.toArray());
     }
 
-    public static ArrayList<SuggestedWordInfo> getFromApplicationSpecifiedCompletions(
+    public static SuggestedWords getFromApplicationSpecifiedCompletions(
             final CompletionInfo[] infos) {
         final ArrayList<SuggestedWordInfo> result = new ArrayList<>();
         for (final CompletionInfo info : infos) {
@@ -209,7 +209,8 @@ public class SuggestedWords {
             }
             result.add(new SuggestedWordInfo(info));
         }
-        return result;
+        return new SuggestedWords(result, null, null, false, false, false,
+                INPUT_STYLE_APPLICATION_SPECIFIED, NOT_A_SEQUENCE_NUMBER);
     }
 
     @NonNull
