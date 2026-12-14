@@ -63,7 +63,7 @@ fun hasLetterBeforeLastSpaceBeforeCursor(text: CharSequence): Boolean {
 /** get the complete emoji at end of [text], considering that emojis can be joined with ZWJ resulting in different emojis */
 // todo: this is now only used for tests, do we actually need it?
 fun getFullEmojiAtEnd(text: CharSequence): String {
-    val lastGrapheme = text.toString().lastGrapheme
+    val lastGrapheme = text.takeLast(text.lastGraphemeLength).toString()
     if (isEmoji(lastGrapheme)) return lastGrapheme
     // A modifier attached to a non-modifier base (e.g. 🎄🏼) is not a valid
     // emoji cluster. Backspace must still be able to remove its trailing modifier.

@@ -773,7 +773,8 @@ public final class AiKeyboardAssistant {
         if (!ownEdit && automaticAfter != null && composingStart >= 0 && composingEnd >= composingStart) {
             android.view.inputmethod.InputConnection ic = ime.getCurrentInputConnection();
             CharSequence prefix = ic == null ? null : ic.getTextBeforeCursor(2048, 0);
-            if (prefix == null || !automaticContext.contentEquals(prefix)
+            if (composingStart < start - automaticReplacement.length() || composingEnd > start
+                    || prefix == null || !automaticContext.contentEquals(prefix)
                     || !automaticAfter.matches(capture())) clearAutomaticUndo();
         }
         onSelectionChanged(start,end);
