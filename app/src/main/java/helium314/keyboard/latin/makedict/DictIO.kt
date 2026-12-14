@@ -51,20 +51,23 @@ object DictIO {
 
     @Throws(FileNotFoundException::class, IOException::class)
     fun readCombinedDictionary(combinedFilename: String): FusionDictionary =
-        CombinedInputOutput.readDictionaryCombined(FileInputStream(combinedFilename).bufferedReader(Charsets.UTF_8))
+        File(combinedFilename).bufferedReader(Charsets.UTF_8).use(CombinedInputOutput::readDictionaryCombined)
 
     @Throws(FileNotFoundException::class, IOException::class)
     fun readCompressedCombinedDictionary(combinedFilename: String): FusionDictionary {
-        val fileStream = FileInputStream(combinedFilename)
-        return CombinedInputOutput.readDictionaryCombined(GZIPInputStream(fileStream).bufferedReader(Charsets.UTF_8))
+        return FileInputStream(combinedFilename).use { stream ->
+            GZIPInputStream(stream).bufferedReader(Charsets.UTF_8).use(CombinedInputOutput::readDictionaryCombined)
+        }
     }
 
     @Throws(FileNotFoundException::class, SAXException::class, IOException::class, ParserConfigurationException::class)
     fun readXmDictionary(unigramXmlFilename: String, shortcutXmlFilename: String?, bigramXmlFilename: String?): FusionDictionary {
-        val shortcuts = shortcutXmlFilename?.let { FileInputStream(shortcutXmlFilename).buffered() }
-        val bigrams = bigramXmlFilename?.let { FileInputStream(shortcutXmlFilename).buffered() }
-        FileInputStream(unigramXmlFilename).buffered().use { unigrams ->
-            return XmlDictInputOutput.readDictionaryXml(unigrams, shortcuts, bigrams)
+        return FileInputStream(unigramXmlFilename).buffered().use { unigrams ->
+            shortcutXmlFilename?.let { FileInputStream(it).buffered() }.use { shortcuts ->
+                bigramXmlFilename?.let { FileInputStream(it).buffered() }.use { bigrams ->
+                    XmlDictInputOutput.readDictionaryXml(unigrams, shortcuts, bigrams)
+                }
+            }
         }
     }
 

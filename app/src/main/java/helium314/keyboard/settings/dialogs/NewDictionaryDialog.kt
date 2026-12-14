@@ -131,10 +131,8 @@ private fun checkDict(file: File): Pair<Int?, DictionaryHeader?> {
 
     val locale = newHeader.mLocaleString.constructLocale()
     val dict = ReadOnlyBinaryDictionary(file.absolutePath, 0, file.length(), false, locale, "test")
-    if (!dict.isValidDictionary) {
-        dict.close()
-        return R.string.dictionary_load_error to null
-    }
+    val valid = try { dict.isValidDictionary } finally { dict.close() }
+    if (!valid) return R.string.dictionary_load_error to null
     return null to newHeader
 }
 
@@ -146,8 +144,15 @@ private fun convertDictIfNecessary(file: File) {
             DictIO.readCombinedDictionary(path)
         else runCatching { DictIO.readCompressedCombinedDictionary(path) }.getOrNull() ?:
             DictIO.readXmDictionary(path, null, null)
-        file.delete()
-        DictIO.writeBinaryDictionary(path, fusionDict)
+        val converted = File.createTempFile("converted-", ".dict", file.parentFile)
+        try {
+            DictIO.writeBinaryDictionary(converted.absolutePath, fusionDict)
+            if (DictionaryInfoUtils.getDictionaryFileHeaderOrNull(converted) != null) {
+                android.system.Os.rename(converted.absolutePath, path)
+            }
+        } finally {
+            converted.delete()
+        }
     } catch (_: Exception) {
     }
 }

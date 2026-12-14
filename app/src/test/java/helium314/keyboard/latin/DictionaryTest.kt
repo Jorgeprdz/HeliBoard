@@ -12,6 +12,19 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class) // necessary because there is logging in writeBinaryDictionary
 class DictionaryTest {
     // this is mostly for checking internals
+    @Test fun gzipMatchesCombined() {
+        val source = File("src/test/resources/somelist.combined")
+        val gzip = File.createTempFile("words", ".combined.gz")
+        try {
+            java.util.zip.GZIPOutputStream(gzip.outputStream()).use { it.write(source.readBytes()) }
+            val original = DictIO.readCombinedDictionary(source.path)
+            val compressed = DictIO.readCompressedCombinedDictionary(gzip.path)
+            assertEquals(original.map { it.mWord }, compressed.map { it.mWord })
+        } finally {
+            gzip.delete()
+        }
+    }
+
     @Test fun readCombined() {
         val dict = DictIO.readCombinedDictionary("src/test/resources/somelist.combined")
         val pp = dict.first { it.mWord == "patty-pan" }
