@@ -9,6 +9,7 @@ plugins {
 val modernInk = providers.gradleProperty("tacticModernInk").orNull == "true"
 
 android {
+    sourceSets.getByName("main").res.srcDir("src/typingOptions/res")
     sourceSets.getByName("main").java.srcDir(if (modernInk) "src/inkModern/java" else "src/inkLegacy/java")
     compileSdk = 37
 
