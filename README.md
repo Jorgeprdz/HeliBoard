@@ -1,6 +1,10 @@
-# HeliBoard
-HeliBoard is a privacy-conscious and customizable open-source keyboard, based on AOSP / OpenBoard.
-Does not use internet permission, and thus is 100% offline.
+# Tactic Keyboard
+
+Teclado Android basado en HeliBoard, OpenBoard y AOSP. La escritura básica funciona localmente. La IA remota es opcional. GIF, modelos y respaldo pueden usar la red. Consulta app/src/main/assets/tactic/privacy.txt y las licencias incluidas.
+
+## Documentación heredada de HeliBoard
+
+Las siguientes instrucciones y referencias pertenecen al proyecto de origen. Para compilar Tactic consulta BUILD-TACTIC.md.
 
 [<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="80">](https://f-droid.org/packages/helium314.keyboard/)
 [<img src="https://user-images.githubusercontent.com/663460/26973090-f8fdc986-4d14-11e7-995a-e7c5e79ed925.png" alt="Get APK from GitHub" height="80">](https://github.com/HeliBorg/HeliBoard/releases/latest)

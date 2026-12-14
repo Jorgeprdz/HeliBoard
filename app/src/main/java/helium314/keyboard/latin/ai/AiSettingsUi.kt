@@ -91,6 +91,8 @@ object AiSettingsUi {
         }
         val section = activity.intent.getStringExtra("section") ?: "gemini"
         val title = when (section) {
+            "notice" -> "Aviso de privacidad"
+            "licenses" -> "Licencias y créditos"
             "advanced" -> "Asistente IA · Avanzado"
             "voice" -> "Dictado"
             "privacy" -> "Privacidad y datos"
@@ -113,6 +115,18 @@ object AiSettingsUi {
         SearchScreen<Unit>(onClickBack = activity::finish, title = { Text(title) },
             filteredItems = { emptyList() }, itemContent = {}, icon = {}) {
             Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(bottom = 16.dp)) {
+                if (section == "notice" || section == "licenses") {
+                    val file = if (section == "notice") "privacy" else "notices"
+                    val doc = remember(file) {
+                        activity.assets.open("tactic/$file.txt").bufferedReader().use { it.readText() }
+                    }
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(doc, Modifier.padding(16.dp))
+                    }
+                    return@Column
+                }
+                Action("Aviso de privacidad", "Datos enviados y controles · ES / EN") { activity.openSection("notice") }
+                if (section == "privacy") Action("Licencias y créditos") { activity.openSection("licenses") }
                 if (section == "gemini" || section == "advanced") {
                     Action("Proveedor · $engine", "Local, Gemini o Groq") { picker = true }
                     if (engine == "Groq") Info("GPT-OSS 20B para escritura y Whisper Turbo para dictado. La comprobación envía solo «hola».")

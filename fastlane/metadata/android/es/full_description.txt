@@ -1,0 +1,1 @@
+Teclado personalizable con escritura local y asistencia opcional. La revisión y el dictado en la nube requieren configuración y pueden enviar texto o audio al proveedor elegido. Los GIF y las descargas de modelos utilizan internet.

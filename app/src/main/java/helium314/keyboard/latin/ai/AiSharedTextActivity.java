@@ -29,16 +29,22 @@ public final class AiSharedTextActivity extends Activity {
   button(stack,"Cancelar",()->{setResult(RESULT_CANCELED);finish();});
   AiMenuTheme.resolveKeyboard(this).styleSurface(stack);setContentView(scroll);androidx.core.view.ViewCompat.requestApplyInsets(scroll);
  }
+ private boolean blockedSource(){
+  if(helium314.keyboard.latin.utils.KtxKt.prefs(this).getBoolean("always_incognito_mode",false))return true;
+  String caller=getCallingPackage();
+  if(caller!=null)return AiSettingsActivity.excludedApp(this,caller);
+  return !getSharedPreferences("keyboard_ai_private",MODE_PRIVATE).getString("excluded_apps","").trim().isEmpty();
+ }
  private void request(GeminiOperation operation){
   if(!AiSettingsActivity.networkAllowed(this)){status.setText("Autoriza las acciones manuales en Permisos de acciones con IA. No se ha enviado el texto.");return;}
-  String caller=getCallingPackage();if(caller!=null&&AiSettingsActivity.excludedApp(this,caller)){status.setText("Aplicación excluida.");return;}
+  if(blockedSource()){status.setText("Origen privado, excluido o sin identificar. No se envió texto.");return;}
   if(SensitiveInputPolicy.sensitiveText(source)){status.setText("Texto sensible: no se envía al proveedor elegido.");return;}
   String key=AiSettingsActivity.readKey(this),model=AiSettingsActivity.readModel(this);if(key.isEmpty()||model.isEmpty()){status.setText("Configura la clave y comprueba la conexión en IA.");return;}
   final String destination=language.getSelectedItemPosition()==0?"en-US":"es-MX";
   complete=false;proposed="";accept.setEnabled(false);copyResult.setEnabled(false);result.setText("");status.setText("Procesando…");final boolean[] finished={false};
-  jobs.submit(cancel->{GeminiProvider.Result response=new GeminiProvider().generate(key,model,operation,"",destination,source,new GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled();}public void onCancel(Runnable abort){cancel.onCancel(abort);}});finished[0]=response.complete;return response.text;},(value,error)->{
+  jobs.submit(cancel->{if(cancel.cancelled()||!AiSettingsActivity.networkAllowed(this)||blockedSource()||!model.equals(AiSettingsActivity.readModel(this))||!key.equals(AiSettingsActivity.readKey(this)))return "";GeminiProvider.Result response=new GeminiProvider().generate(key,model,operation,"",destination,source,new GeminiProvider.Cancellation(){public boolean cancelled(){return cancel.cancelled();}public void onCancel(Runnable abort){cancel.onCancel(abort);}});finished[0]=response.complete;return response.text;},(value,error)->{
    if(isFinishing()||isDestroyed()||!AiSettingsActivity.networkAllowed(this))return;
-   String currentCaller=getCallingPackage();if(currentCaller!=null&&AiSettingsActivity.excludedApp(this,currentCaller))return;
+   if(blockedSource()||!model.equals(AiSettingsActivity.readModel(this))||!key.equals(AiSettingsActivity.readKey(this)))return;
    if(error!=null){status.setText(AiConnectionStatus.explain(error instanceof GeminiProvider.ProviderException?((GeminiProvider.ProviderException)error).error.name():"CONNECTION_CHECK"));return;}
    proposed=value==null?"":value;complete=finished[0]&&proposed.length()<=16384;result.setText(proposed);accept.setEnabled(complete&&!proposed.isEmpty());copyResult.setEnabled(complete&&!proposed.isEmpty());
    AiResultReview check=new AiResultReview();check.offer(new EditorSnapshot(this,getPackageName(),0,0,0,0,source.length(),source),proposed,complete);
