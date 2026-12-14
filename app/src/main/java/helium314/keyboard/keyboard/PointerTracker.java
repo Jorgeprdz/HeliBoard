@@ -980,13 +980,15 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
             }
         } else if (code == KeyCode.DELETE) {
             // Delete slider
-            int steps = (x - mStartX) / (sPointerStep * sv.mDeleteSwipe); // half speed for word delete
+            if (sv.mDeleteSwipe == 0) return;
+            final int deleteStep = sPointerStep * sv.mDeleteSwipe;
+            int steps = (x - mStartX) / deleteStep;
             if (steps != 0) {
                 if (!mInHorizontalSwipe) {
                     sTimerProxy.cancelKeyTimersOf(this);
                     mInHorizontalSwipe = true;
                 }
-                mStartX += steps * sPointerStep;
+                mStartX += steps * deleteStep;
                 sListener.onMoveDeletePointer(steps);
             }
         }

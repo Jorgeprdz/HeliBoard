@@ -112,6 +112,11 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * This contains the committed text immediately preceding the cursor and the composing
      * text, if any. It is refreshed when the cursor moves by calling upon the TextView.
      */
+    public String getExtendedWordPrefix(String typed) {
+        if (!typed.contentEquals(mComposingText)) return "";
+        return ExtendedWord.INSTANCE.prefix(mCommittedTextBeforeComposingText, typed);
+    }
+
     private final StringBuilder mCommittedTextBeforeComposingText = new StringBuilder();
     /**
      * This contains the currently composing text, as LatinIME thinks the TextView is seeing it.
