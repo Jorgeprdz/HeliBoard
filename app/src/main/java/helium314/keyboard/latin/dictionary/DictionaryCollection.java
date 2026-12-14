@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Locale;
+import helium314.keyboard.latin.makedict.WordProperty;
 
 /**
  * Class for a collection of dictionaries that behave like one dictionary.
@@ -120,5 +121,14 @@ public final class DictionaryCollection extends Dictionary {
     public void close() {
         for (final Dictionary dict : mDictionaries)
             dict.close();
+    }
+
+    @Override
+    public WordProperty getWordProperty(String word, boolean isBeginningOfSentence) {
+        for (Dictionary dictionary : mDictionaries) {
+            WordProperty result = dictionary.getWordProperty(word, isBeginningOfSentence);
+            if (result != null) return result;
+        }
+        return null;
     }
 }

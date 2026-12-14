@@ -29,6 +29,18 @@ object DictionaryFactory {
         return DictionaryCollection(Dictionary.TYPE_MAIN, locale, dicts, FloatArray(dicts.size) { 1f })
     }
 
+    // HeliBoard b6b62e83. Keep primary first and avoid opening a file twice.
+    @JvmStatic
+    fun emojiSearch(context: Context, primary: Locale, secondary: List<Locale>): helium314.keyboard.latin.SingleDictionaryFacilitator? {
+        val opened = (listOf(primary) + secondary).distinct().mapNotNull { locale ->
+            DictionaryInfoUtils.getCachedDictForLocaleAndType(locale, Dictionary.TYPE_EMOJI, context)
+                ?.let { getDictionary(it, locale) }
+        }
+        if (opened.isEmpty()) return null
+        val combined = DictionaryCollection(Dictionary.TYPE_EMOJI, primary, opened, FloatArray(opened.size) { 1f })
+        return helium314.keyboard.latin.SingleDictionaryFacilitator(combined)
+    }
+
     fun getMainDictsForLocale(context: Context, locale: Locale, useEmojiDict: Boolean): List<Dictionary> {
         val dictList = LinkedList<Dictionary>()
         val (extracted, nonExtracted) = getAvailableDictsForLocale(locale, context, useEmojiDict)
