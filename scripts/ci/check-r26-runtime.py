@@ -4,11 +4,15 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 root = Path(__file__).resolve().parents[2]
 seeds = (root / 'app/build/outputs/mapping/release/seeds.txt').read_text()
+manifest = root / 'app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml'
+ink = 'com.google.mlkit.vision.digitalink.'
+if ink+'recognition.internal.DigitalInkRecognitionRegistrar' in manifest.read_text():
+    ink += 'recognition.'
+assert ink+'internal.DigitalInkRecognitionRegistrar' in manifest.read_text()
 for name in ('com.google.mlkit.common.internal.CommonComponentRegistrar',
-             'com.google.mlkit.vision.digitalink.internal.DigitalInkRecognitionRegistrar',
+             ink+'internal.DigitalInkRecognitionRegistrar',
              'androidx.work.impl.WorkDatabase_Impl'):
     assert name + ': ' + name.rsplit('.', 1)[1] + '()' in seeds, 'Reflective constructor unprotected: ' + name
-manifest = root / 'app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml'
 app = ET.parse(manifest).getroot().find('application')
 a = '{http://schemas.android.com/apk/res/android}'
 assert app.get(a+'defaultToDeviceProtectedStorage') == 'true'

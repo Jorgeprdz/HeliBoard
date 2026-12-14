@@ -6,12 +6,16 @@ plugins {
     kotlin("plugin.compose") version "2.4.0"
 }
 
+val modernInk = providers.gradleProperty("tacticModernInk").orNull == "true"
+
 android {
+    sourceSets.getByName("main").java.srcDir(if (modernInk) "src/inkModern/java" else "src/inkLegacy/java")
     compileSdk = 37
 
     defaultConfig {
         applicationId = "com.jorgeprdz.ioskeyboard"
         minSdk = 21
+        if (modernInk) minSdk = 23
         targetSdk = 37
         versionCode = providers.environmentVariable("HELIBOARD_VERSION_CODE").map(String::toInt).getOrElse(4141)
         versionName = providers.environmentVariable("HELIBOARD_VERSION_NAME").getOrElse("4.1-iosglass.8-ai-r242-intelligent-writing-preview")
@@ -152,7 +156,7 @@ dependencies {
     // Expressive Views scoped to temporary AI surfaces; alpha04 preserves API 21 support.
     implementation("com.google.android.material:material:1.14.0-alpha04")
 
-    implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
+    implementation("com.google.mlkit:digital-ink-recognition:" + if (modernInk) "19.0.0" else "18.1.0")
     // Public initialization-failure hook (2.7's version was library-restricted).
     implementation("androidx.work:work-runtime:2.8.1")
 
