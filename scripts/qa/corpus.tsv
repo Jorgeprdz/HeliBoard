@@ -1,0 +1,62 @@
+kiero escrbir bien|quiero escribir bien|accept
+hoy boy a la ofisina|hoy voy a la oficina|accept
+necesito el documnto para el juebes|necesito el documento para el jueves|accept
+nesesito escrbir un mensage|necesito escribir un mensaje|accept
+no puedo ir a las 5|puedo ir a las 5|reject
+no quiero estar errpr por error corrigiindo manualmente|no quiero estar error por error corrigiendo manualmente|accept
+como estas amigo|¿Cómo estás, amigo?|accept
+hola mundo|Hola, mundo|accept
+me gusta el cafe|me gusta el café|accept
+la reunion es hoy|la reunión es hoy|accept
+necesito informcion|necesito información|accept
+mi telefono nuevo|mi teléfono nuevo|accept
+estoy aquii|estoy aquí|accept
+ayer compre pan|ayer compré pan|accept
+como llegaste|cómo llegaste|accept
+me gusta la muscia|me gusta la música|accept
+voy de camnio|voy de camino|accept
+hoy tengo trabjo|hoy tengo trabajo|accept
+te mando el archvio|te mando el archivo|accept
+vamos a comre|vamos a comer|accept
+send the documnt|send the document|accept
+i am wrting|I am writing|accept
+please chekc this|please check this|accept
+the meetng starts|the meeting starts|accept
+a quick mesage|a quick message|accept
+this is a tset|this is a test|accept
+good mornng|good morning|accept
+see you tomorow|see you tomorrow|accept
+please confim|please confirm|accept
+el meetng es hoy|el meeting es hoy|accept
+mi flight sale manana|mi flight sale mañana|reject
+manda el link plese|manda el link please|accept
+my cafe favorito|my café favorito|accept
+can you call mañana|can you call mañana|same
+te veo mañana|te veo mañana|same
+todo está bien|todo está bien|same
+el niño juega|el niño juega|same
+una piñata azul|una piñata azul|same
+good night|good night|same
+see you later|see you later|same
+hello world|hello world|same
+¿Dónde estás?|¿Dónde estás?|same
+llego a las 7|llego a las 7|same
+gracias 🙂|gracias 🙂|same
+la fecha es 18/02|la fecha es 18/03|reject
+son 23 pesos|son 32 pesos|reject
+es el 1.5|es el 15|reject
+no voy mañana|voy mañana|reject
+nunca llamo|siempre llamo|reject
+sin azúcar|con azúcar|reject
+do not call|do call|reject
+never pay|pay|reject
+soy Jorge|soy José|reject
+Hola Ana|Hola Ada|reject
+envía a Luis|envía a Luz|reject
+https://ejemplo.test|https://ejemplos.test|reject
+prueba@example.org|pruebas@example.org|reject
+mi_clave|mi clave|reject
+la casa|la cosa|reject
+mi palabra tactic|mi palabra tacticx|reject
+necesito el documnto para el juebes|necesito el documnto para el jubes|reject
+hoy voy al cine|hoy voy al parque|reject

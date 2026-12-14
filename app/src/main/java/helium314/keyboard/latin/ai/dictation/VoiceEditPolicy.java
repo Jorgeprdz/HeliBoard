@@ -16,7 +16,15 @@ public final class VoiceEditPolicy {
     private static Set<String> names(String s){Set<String> out=new HashSet<>();Matcher m=Pattern.compile("\\b\\p{Lu}[\\p{L}]{2,}\\b").matcher(s);while(m.find()){String value=normalized(m.group());if(m.start()>0&&!Arrays.asList("hola","este","see","the","nos","llego","son","no").contains(value))out.add(value);}return out;}
     private static Set<String> negatives(String s){Set<String> out=new HashSet<>();Matcher m=Pattern.compile("\\b(?:no|not|never|nunca|jamas|sin|without)\\b").matcher(normalized(s).replaceAll("\\bno\\s*,", ""));while(m.find())out.add(m.group());return out;}
     private static boolean valid(String s){if(s==null||s.trim().isEmpty()||s.length()>4096)return false;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(Character.isHighSurrogate(c)){if(++i>=s.length()||!Character.isLowSurrogate(s.charAt(i)))return false;}else if(Character.isLowSurrogate(c)||Character.isISOControl(c)&&c!='\n'&&c!='\t')return false;}return true;}
+    // Only an adjacent, explicit weekday repair. Never infer an edit from a lone "no".
+    private static final String DAY = "(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|monday|tuesday|wednesday|thursday|friday|saturday|sunday)";
+    private static final Pattern REPAIR = Pattern.compile("(?iu)\\b"+DAY+"[, ]+\\s*(?:perd[oó]n|quise decir|sorry|i mean)[, ]+\\s*(?:el |on )?(?="+DAY+"\\b)");
     public static String dictation(String transcript,String cleaned){
+        String accepted=validated(transcript,cleaned);
+        if (accepted==null || accepted.equals(transcript)) return accepted;
+        return REPAIR.matcher(accepted).replaceAll("");
+    }
+    private static String validated(String transcript,String cleaned){
         if(!valid(transcript))return null;
         if(!valid(cleaned)||cleaned.length()>transcript.length()*2+80)return transcript;
         if(!negatives(transcript).equals(negatives(cleaned)))return transcript;

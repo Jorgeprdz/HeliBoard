@@ -107,6 +107,8 @@ public final class SmartDictationController implements AutoCloseable {
             if(!lease.result(token,host.capture(),result)){error("El texto cambió; el resultado se descartó.");return;}
             if(!host.apply(expected,source,result)){error("El editor no aceptó el cambio. El borrador se conserva.");return;}
             cancel();
+            if (!edit && (value.literalFallback || !result.equals(value.text)))
+                android.widget.Toast.makeText(ime,"Se conservó el dictado literal",android.widget.Toast.LENGTH_SHORT).show();
         },35000);
     }
     private void error(String value){if(held){cancel();host.status(value);return;}lease.cancel();if(capture!=null){capture.close();capture=null;}if(panel!=null)panel.error(value);}

@@ -768,7 +768,14 @@ public final class AiKeyboardAssistant {
         reset(false);
     }
     public void onSelectionChanged(int start,int end,int composingStart,int composingEnd) {
-        if(!ownEdit&&composingStart>=0&&composingEnd>=composingStart)clearAutomaticUndo();
+        // Some editors restart composition on the corrected word before the next key.
+        // Preserve undo only while editor identity, range and the exact prefix still match.
+        if (!ownEdit && automaticAfter != null && composingStart >= 0 && composingEnd >= composingStart) {
+            android.view.inputmethod.InputConnection ic = ime.getCurrentInputConnection();
+            CharSequence prefix = ic == null ? null : ic.getTextBeforeCursor(2048, 0);
+            if (prefix == null || !automaticContext.contentEquals(prefix)
+                    || !automaticAfter.matches(capture())) clearAutomaticUndo();
+        }
         onSelectionChanged(start,end);
     }
     public void onSelectionChanged(int start, int end) {

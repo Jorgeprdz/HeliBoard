@@ -26,7 +26,7 @@ public final class AutomaticCorrectionPolicy {
         return word.replace("qu","k").replace('v','b').replaceAll("c(?=[ei])","s").replace('z','s');
     }
     private static boolean closeTypo(String left,String right){
-        String a=phonetic(left), b=phonetic(right);
+        String a=unaccented(left), b=unaccented(right); if (phonetic(a).equals(phonetic(b))) return true;
         if(a.equals(b))return true;
         if(Math.min(a.length(),b.length())<4 || Math.abs(a.length()-b.length())>1)return false;
         int i=0;
@@ -60,6 +60,12 @@ public final class AutomaticCorrectionPolicy {
             if(x.equals(y))continue;
             if(x.contains("ñ")!=y.contains("ñ"))return false;
             if(unaccented(x).equals(unaccented(y)))continue;
+            // Removing an internal vowel needs lexical evidence, except for a doubled letter.
+            String plain = unaccented(x);
+            String target = unaccented(y);
+            if (target.length()<plain.length() && !lexicon.valid(y)
+                    && !plain.replaceAll("(.)\\1+", "$1").equals(target)
+                    && !plain.replaceAll("[^aeiou]","").equals(target.replaceAll("[^aeiou]","")))return false;
             if(lexicon.valid(x)&&!phonetic(x).equals(phonetic(y)))return false;
             if(!closeTypo(x,y))return false;
         }

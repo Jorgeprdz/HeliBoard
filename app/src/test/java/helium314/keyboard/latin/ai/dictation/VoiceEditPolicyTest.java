@@ -9,4 +9,10 @@ public class VoiceEditPolicyTest {
  @Test public void malformedOrHugeOutputsAreRejected(){assertEquals("hola",VoiceEditPolicy.dictation("hola","\uD800"));assertFalse(VoiceEditPolicy.acceptEdit("hola","corrige",""));assertNull(VoiceEditPolicy.dictation("", "hola"));}
  @Test public void nameCapitalizationDoesNotInventAName(){assertEquals("Hola Carlos.",VoiceEditPolicy.dictation("este hola carlos","Hola Carlos."));assertEquals("Hola Carlos",VoiceEditPolicy.dictation("Hola Carlos","Hola Nora."));}
  @Test public void unrelatedReplacementCannotRemoveNegationOrDropNames(){assertFalse(VoiceEditPolicy.acceptEdit("No voy el martes","Cambia martes por miércoles","Voy el miércoles"));assertFalse(VoiceEditPolicy.acceptEdit("Aviso a Carlos que llego el martes","Hazlo más corto","Llego el martes"));}
+ @Test public void weekdayRepair(){
+ String raw="La reunión es el martes, perdón, el jueves a las cinco de la tarde";
+ String clean="La reunión es el jueves a las cinco de la tarde.";
+ assertEquals(clean,VoiceEditPolicy.dictation(raw,clean));
+ assertEquals(raw,VoiceEditPolicy.dictation(raw,clean.replace("jueves","lunes")));
+ }
 }

@@ -338,4 +338,14 @@ public abstract class GeminiProviderTest {
         assertFalse(body.contains("martes"));
         assertTrue(t.opened.get(1).request.toString("UTF-8").contains("martes por la tarde"));
     }
+ @Test public void malformedCleanupPreservesSpeech() throws Exception {
+ Transport t=new Transport();
+ t.bodies.add("{\"text\":\"hola mundo\"}");
+ t.bodies.add("invalid");
+ GeminiProvider.VoiceResult result=new GeminiProvider(t,2000).transcribeSmartWav("gsk_test",GeminiProvider.GROQ,
+ "UklGRg"+"A".repeat(58),new String[0],false,"",new Token());
+ assertTrue(result.literalFallback);
+ assertEquals("hola mundo",result.text);
+ assertEquals(2,t.opened.size());
+ }
 }
