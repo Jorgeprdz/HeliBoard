@@ -189,6 +189,18 @@ fun WelcomeWizard(
                         Text(stringResource(R.string.setup_step3_action), Modifier.weight(1f))
                     }
                 } else { // step 3
+                    var sample by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = sample,
+                        onValueChange = { sample = it.take(180) },
+                        label = { Text("Prueba de escritura local") },
+                        placeholder = { Text("Escribe una frase de ejemplo") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 3
+                    )
+                    androidx.compose.material3.TextButton(onClick = {
+                        ctx.startActivity(Intent(ctx, helium314.keyboard.latin.ai.AiSettingsActivity::class.java))
+                    }) { Text("Configurar Asistente IA (opcional)") }
                     Step(
                         step,
                         stringResource(R.string.setup_step3_title),

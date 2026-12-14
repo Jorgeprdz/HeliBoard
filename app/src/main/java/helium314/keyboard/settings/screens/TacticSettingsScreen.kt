@@ -88,6 +88,9 @@ fun TacticSettingsScreen(group: String, onClickBack: () -> Unit, navigate: (Stri
                     link("Comportamiento avanzado", "Gestos, pulsaciones y acciones especiales", SettingsDestination.Advanced)
                     link("Preferencias detalladas", "Sonidos, símbolos, archivos y otros controles", SettingsDestination.Preferences)
                     Preference(name = "Asistente IA · Avanzado", description = "Acciones manuales y modelo opcional", onClick = { ai("advanced") }) { NextScreenIcon() }
+                    Preference(name = "Versión y actualizaciones", description = "Comprobar actualizaciones de Tactic", onClick = {
+                        context.startActivity(Intent(context, helium314.keyboard.settings.UpdateActivity::class.java))
+                    }) { NextScreenIcon() }
                     link("Acerca de Tactic", "Versión, información y licencias", SettingsDestination.About)
                 }
             }
