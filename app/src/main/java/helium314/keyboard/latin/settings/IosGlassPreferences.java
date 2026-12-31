@@ -14,10 +14,23 @@ public final class IosGlassPreferences {
     public static final int DEFAULT_TRANSPARENCY = 75;
     public static final String PREF_GRADIENT_INTENSITY = "ios_glass_gradient_intensity";
     public static final int DEFAULT_GRADIENT_INTENSITY = 29;
+    // Compatibility aliases used by the Tactic glass renderer.
+    public static final String PREF_GRADIENT = PREF_GRADIENT_INTENSITY;
+    public static final int DEFAULT_GRADIENT = DEFAULT_GRADIENT_INTENSITY;
     private static final int MIN_BLUR_INTENSITY = 0;
     private static final int MAX_BLUR_INTENSITY = 100;
     private static final int MIN_BLUR_RADIUS_DP = 0;
     private static final int MAX_BLUR_RADIUS_DP = 160;
+
+    public static final String PREF_TRANSPARENCY = "ios_glass_panel_transparency";
+    public static final int DEFAULT_TRANSPARENCY = 21;
+    public static final int MAX_TRANSPARENCY = 75;
+    public static final String PREF_GRADIENT = "ios_glass_panel_gradient";
+    public static final int DEFAULT_GRADIENT = 35;
+
+    public static int panelAlpha(int transparency) {
+        return Math.round(255 * (100 - Math.max(0, Math.min(MAX_TRANSPARENCY, transparency))) / 100f);
+    }
 
     private IosGlassPreferences() {}
 
@@ -36,6 +49,11 @@ public final class IosGlassPreferences {
         return Math.max(0, Math.min(100, value));
     }
 
+    public static int panelAlpha(final int transparency) {
+        final int value = Math.max(0, Math.min(100, transparency));
+        return Math.round(255f * (float) Math.sqrt(value / 100.0f));
+    }
+
     /** Maps the user-facing 0..100 control to 0..160dp cross-window blur; 0% is truly off. */
     public static int resolveBlurRadiusDp(final SharedPreferences prefs) {
         final float fraction = getBlurIntensity(prefs) / 100.0f;
@@ -45,9 +63,6 @@ public final class IosGlassPreferences {
 
     /** Maps transparency control to panel opacity: 0 is clear, 100 is solid. */
     public static int resolveSurfaceAlpha(final SharedPreferences prefs) {
-        // Use a perceptual curve: mid/high values must look like glass, not a faint overlay.
-        // Endpoints remain exact (0% clear, 100% solid).
-        final float fraction = getTransparency(prefs) / 100.0f;
-        return Math.round(255f * (float) Math.sqrt(fraction));
+        return panelAlpha(getTransparency(prefs));
     }
 }

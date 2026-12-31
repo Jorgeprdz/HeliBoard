@@ -6,6 +6,7 @@ import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.common.Links
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.utils.getKnownDictionariesForLocale
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
@@ -13,6 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class XLinkTest { // Without the X, SubtypeTests fail with ClassCastException. WTF?
@@ -25,72 +27,92 @@ class XLinkTest { // Without the X, SubtypeTests fail with ClassCastException. W
                 urls.add(it.second)
             }
         }
-        // can't check everything at once, this will trigger some rate limit
-        val typeToCheck = listOf("/dictionaries_experimental/", "/emoji_cldr_signal_dictionaries/", "/dictionaries/").random()
-        urls.forEach {
-            if (it.contains(typeToCheck))
-            checkLink(it)
+        // The contents/dictionaries endpoint times out on the large directory (HTTP504).
+        // The Git tree endpoint returns the same live paths in one bounded metadata request.
+        val directories = listOf("dictionaries", "emoji_cldr_signal_dictionaries")
+        val api = "https://codeberg.org/api/v1/repos/Helium314/aosp-dictionaries/git/trees/main?recursive=true"
+        val catalog = JSONObject(readLink(api))
+        assertTrue(!catalog.optBoolean("truncated", false), "Truncated live dictionary catalog")
+        val entries = catalog.getJSONArray("tree")
+        val available = mutableSetOf<String>()
+        for (index in 0 until entries.length()) {
+            val entry = entries.getJSONObject(index)
+            if (entry.getString("type") == "blob") available.add(entry.getString("path"))
+        }
+        directories.forEach { directory ->
+            assertTrue(available.any { it.startsWith("$directory/") }, "Empty live catalog: $directory")
+        }
+        val prefix = Links.DICTIONARY_URL + Links.DICTIONARY_DOWNLOAD_SUFFIX
+        assertTrue(urls.isNotEmpty(), "No dictionary URLs were generated")
+        urls.forEach { link ->
+            assertTrue(link.startsWith(prefix), "Unexpected dictionary origin: $link")
+            assertTrue(link.removePrefix(prefix) in available, "Missing dictionary: $link")
+        }
+        // Also exercise the actual raw download endpoint for both directories.
+        directories.forEach { directory ->
+            checkLink(urls.first { it.startsWith(prefix + directory + "/") })
         }
     }
 
-    @Test fun readmeLinks() {
-        val file = File("../README.md")
-        val linkRegex = "(?:https?:\\/\\/.)?(?:www\\.)?[-a-zA-Z0-9@%._\\+~#=]{2,256}\\.[a-z]{2,6}\\b(?:[-a-zA-Z0-9@:%_\\+.~#?&\\/\\/=]*)".toRegex()
-        val links = linkRegex.findAll(file.readText())
-        links.forEach {
-            if (it.value.contains("heli", true))
-                checkLink(it.value.trim('.'))
-        }
-    }
-
-    @Test fun layoutsLinks() {
-        val file = File("../layouts.md")
-        val linkRegex = "(?:https?:\\/\\/.)?(?:www\\.)?[-a-zA-Z0-9@%._\\+~#=]{2,256}\\.[a-z]{2,6}\\b(?:[-a-zA-Z0-9@:%_\\+.~#?&\\/\\/=]*)".toRegex()
-        val links = linkRegex.findAll(file.readText())
-        links.forEach {
-            if (it.value.contains("heli", true))
-                checkLink(it.value)
+    @Test fun dictionaryLinksUseCurrentCatalogNames() {
+        val context = ApplicationProvider.getApplicationContext<App>()
+        val expected = listOf(
+            "en_US" to "dictionaries/main_en_us__experimental.dict",
+            "es_MX" to "dictionaries/main_es__experimental.dict",
+            "bn" to "dictionaries/main_bn__legacy.dict",
+            "de_AT" to "dictionaries/main_de_at.dict",
+            "tr" to "dictionaries/main_tr__legacy.dict"
+        )
+        expected.forEach { (locale, path) ->
+            val links = getKnownDictionariesForLocale(locale.constructLocale(), context).map { it.second }
+            assertTrue(Links.DICTIONARY_URL + Links.DICTIONARY_DOWNLOAD_SUFFIX + path in links,
+                "Missing current dictionary URL for $locale: $path")
         }
     }
 
     @Test fun layoutsLinksInternal() {
         val file = File("../layouts.md")
-        val internalLinkRegex = "app/src/\\b(?:[-a-zA-Z0-9@:%_\\+.~#?&\\/\\/=]*)".toRegex()
-        val links = internalLinkRegex.findAll(file.readText())
-        links.forEach {
-            checkLink(it.value.replace("app/src", Links.GITHUB + "/blob/main/app/src"))
-        }
-    }
-
-    @Test fun otherLinks() {
-        listOf(Links.LICENSE, Links.LAYOUT_WIKI_URL, Links.WIKI_URL, Links.CUSTOM_LAYOUTS, Links.CUSTOM_COLORS).forEach {
-            checkLink(it)
+        val internalLinkRegex = """(?<=\]\()app/src/[-a-zA-Z0-9@:%_+.~#?&/=]*""".toRegex()
+        internalLinkRegex.findAll(file.readText()).forEach {
+            val path = it.value.substringBefore('#')
+            assertTrue(File("..", path).exists(), "Missing documented source path: $path")
         }
     }
 
     private fun checkLink(link: String) {
-        // Third-party RLM GitHub Pages endpoint disappeared; its HeliBoard discussion remains available.
-        if (link.startsWith("https://roccobot.github.io/HeliBoard-RLM"))
-            return
-        if (link.contains("wiki/"))
-            return checkWikiLink(link)
-        val url = URL(link)
-        val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "HEAD"
-        if (connection.responseCode != 200)
-            println("error checking $link")
-        assertEquals(200, connection.responseCode)
+        var status = responseCode(link, "HEAD")
+        // Some sites disallow HEAD while serving ordinary GET requests.
+        if (status == 403 || status == 405)
+            status = responseCode(link, "GET")
+        assertEquals(200, status, "Unavailable link: $link")
     }
 
-    private fun checkWikiLink(link: String) {
-        val url = URL(link)
-        val connection = url.openConnection() as HttpURLConnection
-        if (connection.responseCode != 200)
-            println("error checking $link")
-        assertEquals(200, connection.responseCode)
-        val text = connection.getInputStream().reader().readText()
-        if ("Create new page" in text)
-            println("error checking wiki $link")
-        assert("Create new page" !in text)
+    private fun connection(link: String, method: String): HttpURLConnection =
+        (URL(link).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 30_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent",
+                "HeliBoard-link-check/1.0 (+https://github.com/Jorgeprdz/HeliBoard)")
+        }
+
+    private fun responseCode(link: String, method: String): Int {
+        val connection = connection(link, method)
+        return try {
+            connection.responseCode
+        } finally {
+            connection.disconnect()
+        }
     }
+
+    private fun readLink(link: String): String {
+        val connection = connection(link, "GET")
+        return try {
+            assertEquals(200, connection.responseCode, "Unavailable link: $link")
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
 }

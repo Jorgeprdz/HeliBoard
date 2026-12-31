@@ -25,6 +25,7 @@ import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.settings.initPreview
 import helium314.keyboard.settings.preferences.Preference
+import helium314.keyboard.settings.preferences.PreferenceCategory
 import helium314.keyboard.latin.utils.previewDark
 import helium314.keyboard.settings.screens.gesturedata.END_DATE_EPOCH_MILLIS
 import helium314.keyboard.settings.screens.gesturedata.TWO_WEEKS_IN_MILLIS
@@ -43,10 +44,15 @@ fun MainSettingsScreen(
     onClickLayouts: () -> Unit,
     onClickDictionaries: () -> Unit,
     onClickBack: () -> Unit,
+    onClickWriting: () -> Unit = onClickLanguage,
+    onClickLook: () -> Unit = onClickAppearance,
+    onClickTools: () -> Unit = onClickToolbar,
+    onClickPrivacy: () -> Unit = onClickAdvanced,
+    onClickMore: () -> Unit = onClickAdvanced,
 ) {
     SearchSettingsScreen(
         onClickBack = onClickBack,
-        title = stringResource(R.string.ime_settings),
+        title = "Tactic Keyboard",
         settings = emptyList(),
     ) {
         val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
@@ -54,65 +60,20 @@ fun MainSettingsScreen(
             Column(
                 Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
             ) {
-                Preference(
-                    name = stringResource(R.string.language_and_layouts_title),
-                    description = enabledSubtypes.joinToString(", ") { it.displayName() },
-                    onClick = onClickLanguage,
-                    icon = R.drawable.ic_settings_languages
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_preferences),
-                    onClick = onClickPreferences,
-                    icon = R.drawable.ic_settings_preferences
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_appearance),
-                    onClick = onClickAppearance,
-                    icon = R.drawable.ic_settings_appearance
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_toolbar),
-                    onClick = onClickToolbar,
-                    icon = R.drawable.ic_settings_toolbar
-                ) { NextScreenIcon() }
-                if (JniUtils.sHaveGestureLib)
-                    Preference(
-                        name = stringResource(R.string.settings_screen_gesture),
-                        onClick = onClickGestureTyping,
-                        icon = R.drawable.ic_settings_gesture
-                    ) { NextScreenIcon() }
-                // we don't even show the menu if data gathering phase ended more than 2 weeks ago
-                if (JniUtils.sHaveGestureLib && System.currentTimeMillis() < END_DATE_EPOCH_MILLIS + TWO_WEEKS_IN_MILLIS)
-                    Preference(
-                        name = stringResource(R.string.gesture_data_screen),
-                        onClick = onClickDataGathering,
-                        icon = R.drawable.ic_settings_gesture
-                    ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_correction),
-                    onClick = onClickTextCorrection,
-                    icon = R.drawable.ic_settings_correction
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_secondary_layouts),
-                    onClick = onClickLayouts,
-                    icon = R.drawable.ic_settings_layout
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.dictionary_settings_category),
-                    onClick = onClickDictionaries,
-                    icon = R.drawable.ic_dictionary
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_advanced),
-                    onClick = onClickAdvanced,
-                    icon = R.drawable.ic_settings_advanced
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.settings_screen_about),
-                    onClick = onClickAbout,
-                    icon = R.drawable.ic_settings_about
-                ) { NextScreenIcon() }
+                Preference(name = "Idiomas y escritura", description = enabledSubtypes.joinToString(", ") { it.displayName() },
+                    onClick = onClickWriting, icon = R.drawable.ic_settings_languages) { NextScreenIcon() }
+                Preference(name = "Apariencia y respuesta", description = "Tema, tamaño, sonido y vibración",
+                    onClick = onClickLook, icon = R.drawable.ic_settings_appearance) { NextScreenIcon() }
+                Preference(name = "Herramientas", description = "Portapapeles, emojis, GIF y dictado",
+                    onClick = onClickTools, icon = R.drawable.ic_settings_advanced) { NextScreenIcon() }
+                val context = LocalContext.current
+                Preference(name = "Asistente IA", description = "Proveedor, corrección y voz", onClick = {
+                    context.startActivity(android.content.Intent(context, helium314.keyboard.latin.ai.AiSettingsActivity::class.java))
+                }, icon = R.drawable.ic_ai_sparkles) { NextScreenIcon() }
+                Preference(name = "Privacidad y datos", description = "Aprendizaje, exclusiones y respaldos",
+                    onClick = onClickPrivacy, icon = R.drawable.sym_keyboard_incognito_lxx) { NextScreenIcon() }
+                Preference(name = "Avanzado", description = "Controles detallados, versión y licencias",
+                    onClick = onClickMore, icon = R.drawable.ic_settings_about) { NextScreenIcon() }
             }
         }
     }

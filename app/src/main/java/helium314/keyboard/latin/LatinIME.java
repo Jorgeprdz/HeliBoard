@@ -58,6 +58,7 @@ import helium314.keyboard.keyboard.KeyboardSwitcher;
 import helium314.keyboard.keyboard.MainKeyboardView;
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo;
 import helium314.keyboard.latin.common.ColorType;
+import helium314.keyboard.latin.common.dynamic.R252ColorLifecycle;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.common.InputPointers;
@@ -68,6 +69,7 @@ import helium314.keyboard.latin.personalization.PersonalizationHelper;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsValues;
 import helium314.keyboard.latin.suggestions.SuggestionStripView;
+import helium314.keyboard.latin.ai.AiKeyboardAssistant;
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
 import helium314.keyboard.latin.touchinputconsumer.GestureConsumer;
 import helium314.keyboard.latin.utils.ColorUtilKt;
@@ -141,8 +143,11 @@ public class LatinIME extends InputMethodService implements
 
     // TODO: Move these {@link View}s to {@link KeyboardSwitcher}.
     private View mInputView;
+    private boolean mConsumeInternalPanelBack;
     private InsetsOutlineProvider mInsetsUpdater;
     private SuggestionStripView mSuggestionStripView;
+    private AiKeyboardAssistant mAiKeyboardAssistant;
+    private helium314.keyboard.latin.gifs.TextStickerSuggestionController mTextStickerSuggestions;
 
     private RichInputMethodManager mRichImm;
     final KeyboardSwitcher mKeyboardSwitcher;
@@ -155,6 +160,26 @@ public class LatinIME extends InputMethodService implements
     // Used for re-initialize keyboard layout after onConfigurationChange.
     @Nullable
     private Context mDisplayContext;
+
+    // R2.5.2 isolated lifecycle only; inactive outside injected tests.
+    private R252ColorLifecycle mR252ColorLifecycle;
+
+    /** Test-only observer installed from local Android instrumentation, never from a user option. */
+    public interface R252bHarnessObserver {
+        void onInputBoundary(View inputView, EditorInfo info, boolean restarting);
+        void onInputViewInstalled(View inputView);
+        void onWindowHide();
+        void onWindowShow();
+    }
+    private static volatile R252bHarnessObserver sR252bHarnessObserver;
+    private static volatile LatinIME sR252bActiveInstance;
+    public static LatinIME r252bRunningInstanceForTests() { return sR252bActiveInstance; }
+    public static void r252bObserveForTests(R252bHarnessObserver observer) { sR252bHarnessObserver = observer; }
+    public void r252bInstallSessionForTests(R252ColorLifecycle lifecycle) {
+        if (mR252ColorLifecycle != null) mR252ColorLifecycle.close();
+        mR252ColorLifecycle = lifecycle;
+    }
+
 
     // Object for reacting to adding/removing a dictionary pack.
     private final BroadcastReceiver mDictionaryPackInstallReceiver =
@@ -255,18 +280,23 @@ public class LatinIME extends InputMethodService implements
                             latinIme.getCurrentRecapitalizeState());
                     break;
                 case MSG_SHOW_GESTURE_PREVIEW_AND_SET_SUGGESTIONS:
-                    if (msg.arg1 == ARG1_NOT_GESTURE_INPUT) {
-                        final SuggestedWords suggestedWords = (SuggestedWords) msg.obj;
-                        latinIme.setSuggestedWords(suggestedWords);
+                    final SuggestedWords previewWords;
+                    if (msg.obj instanceof GuardedGestureResult) {
+                        final GuardedGestureResult result = (GuardedGestureResult) msg.obj;
+                        if (!result.current.getAsBoolean()) break;
+                        previewWords = result.words;
                     } else {
-                        latinIme.showGesturePreviewAndSetSuggestions((SuggestedWords) msg.obj,
+                        previewWords = (SuggestedWords) msg.obj;
+                    }
+                    if (msg.arg1 == ARG1_NOT_GESTURE_INPUT) {
+                        latinIme.setSuggestedWords(previewWords);
+                    } else {
+                        latinIme.showGesturePreviewAndSetSuggestions(previewWords,
                                 msg.arg1 == ARG1_DISMISS_GESTURE_FLOATING_PREVIEW_TEXT);
                     }
                     break;
                 case MSG_RESUME_SUGGESTIONS:
-                    latinIme.mInputLogic.restartSuggestionsOnWordTouchedByCursor(
-                            latinIme.mSettings.getCurrent(),
-                            latinIme.mKeyboardSwitcher.getCurrentKeyboardScript());
+                    latinIme.mInputLogic.restartSuggestionsOnWordTouchedByCursor(latinIme.mSettings.getCurrent());
                     break;
                 case MSG_REOPEN_DICTIONARIES:
                     // We need to re-evaluate the currently composing word in case the script has
@@ -275,7 +305,16 @@ public class LatinIME extends InputMethodService implements
                     latinIme.resetDictionaryFacilitatorIfNecessary();
                     break;
                 case MSG_UPDATE_TAIL_BATCH_INPUT_COMPLETED:
-                    final SuggestedWords suggestedWords = (SuggestedWords) msg.obj;
+                    final SuggestedWords suggestedWords;
+                    if (msg.obj instanceof GuardedGestureResult) {
+                        final GuardedGestureResult result = (GuardedGestureResult) msg.obj;
+                        // Last asynchronous boundary: cancel/editor replacement must win even
+                        // after the worker's validated UI runnable enqueued this message.
+                        if (!result.current.getAsBoolean()) break;
+                        suggestedWords = result.words;
+                    } else {
+                        suggestedWords = (SuggestedWords) msg.obj;
+                    }
                     latinIme.mInputLogic.onUpdateTailBatchInputCompleted(
                             latinIme.mSettings.getCurrent(),
                             suggestedWords, latinIme.mKeyboardSwitcher);
@@ -404,6 +443,18 @@ public class LatinIME extends InputMethodService implements
                     ARG2_UNUSED, suggestedWords).sendToTarget();
         }
 
+        /** Recheck ownership when the preview message is consumed, before showing candidates. */
+        public void showGesturePreviewAndSetSuggestions(final SuggestedWords suggestedWords,
+                final boolean dismissGestureFloatingPreviewText,
+                final java.util.function.BooleanSupplier current) {
+            removeMessages(MSG_SHOW_GESTURE_PREVIEW_AND_SET_SUGGESTIONS);
+            final int arg1 = dismissGestureFloatingPreviewText
+                    ? ARG1_DISMISS_GESTURE_FLOATING_PREVIEW_TEXT
+                    : ARG1_SHOW_GESTURE_FLOATING_PREVIEW_TEXT;
+            obtainMessage(MSG_SHOW_GESTURE_PREVIEW_AND_SET_SUGGESTIONS, arg1, ARG2_UNUSED,
+                    new GuardedGestureResult(suggestedWords, current)).sendToTarget();
+        }
+
         public void setSuggestions(final SuggestedWords suggestedWords) {
             removeMessages(MSG_SHOW_GESTURE_PREVIEW_AND_SET_SUGGESTIONS);
             obtainMessage(MSG_SHOW_GESTURE_PREVIEW_AND_SET_SUGGESTIONS,
@@ -412,6 +463,21 @@ public class LatinIME extends InputMethodService implements
 
         public void showTailBatchInputResult(final SuggestedWords suggestedWords) {
             obtainMessage(MSG_UPDATE_TAIL_BATCH_INPUT_COMPLETED, suggestedWords).sendToTarget();
+        }
+
+        private static final class GuardedGestureResult {
+            final SuggestedWords words;
+            final java.util.function.BooleanSupplier current;
+            GuardedGestureResult(SuggestedWords words, java.util.function.BooleanSupplier current) {
+                this.words = words; this.current = java.util.Objects.requireNonNull(current);
+            }
+        }
+
+        /** Validate the gesture lease when the final message is consumed, immediately before commit. */
+        public void showTailBatchInputResult(final SuggestedWords suggestedWords,
+                final java.util.function.BooleanSupplier current) {
+            obtainMessage(MSG_UPDATE_TAIL_BATCH_INPUT_COMPLETED,
+                    new GuardedGestureResult(suggestedWords, current)).sendToTarget();
         }
 
         public void postSwitchLanguage(final InputMethodSubtype subtype) {
@@ -557,7 +623,9 @@ public class LatinIME extends InputMethodService implements
         mDisplayContext = KtxKt.getDisplayContext(this);
         KeyboardSwitcher.init(this);
         super.onCreate();
+        sR252bActiveInstance = this;
 
+        mR252ColorLifecycle = new R252ColorLifecycle(this);
         loadSettings();
         mClipboardHistoryManager.onCreate();
         mHandler.onCreate();
@@ -655,6 +723,8 @@ public class LatinIME extends InputMethodService implements
         final ArrayList<Locale> locales = new ArrayList<>();
         locales.add(subtypeLocale);
         locales.addAll(mSettings.getCurrent().mSecondaryLocales);
+        final java.util.List<Locale> aiLocales=helium314.keyboard.latin.ai.local.BilingualLocalePolicy.locales(locales,helium314.keyboard.latin.ai.AiSettingsActivity.typingEnabled(this));
+        locales.clear();locales.addAll(aiLocales);
         if (mDictionaryFacilitator.usesSameSettings(
                 locales,
                 mSettings.getCurrent().mUseContactsDictionary,
@@ -706,6 +776,12 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.close();
+        closeInternalInputPanel();
+        if (sR252bActiveInstance == this) sR252bActiveInstance = null;
+        sR252bHarnessObserver = null;
+        if (mR252ColorLifecycle != null) mR252ColorLifecycle.close();
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.close();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -729,6 +805,8 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onConfigurationChanged(final Configuration conf) {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
         SettingsValues settingsValues = mSettings.getCurrent();
         Log.i(TAG, "onConfigurationChanged");
         SubtypeSettings.INSTANCE.reloadSystemLocales(this);
@@ -771,12 +849,22 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setInputView(final View view) {
+        // Count the actual service entrypoint, not just the palette-specific switcher call.
+        final R252bHarnessObserver installedObserver = sR252bHarnessObserver;
+        if (installedObserver != null) installedObserver.onInputViewInstalled(view);
         super.setInputView(view);
         mInputView = view;
         mInsetsUpdater = ViewOutlineProviderUtilsKt.setInsetsOutlineProvider(view);
         KtxKt.updateSoftInputWindowLayoutParameters(this, mInputView);
         IosGlassController.prepareWindow(this, mInputView);
         updateSuggestionStripView(view);
+    }
+
+    @Override
+    public void showWindow(boolean showInput) {
+        final R252bHarnessObserver observer = sR252bHarnessObserver;
+        if (observer != null) observer.onWindowShow();
+        super.showWindow(showInput);
     }
 
     public void updateSuggestionStripView(View view) {
@@ -795,6 +883,8 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
+        closeInternalInputPanel();
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
         mHandler.onStartInput(editorInfo, restarting);
     }
 
@@ -806,6 +896,8 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onFinishInputView(final boolean finishingInput) {
+        closeInternalInputPanel();
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
         StatsUtils.onFinishInputView();
         mHandler.onFinishInputView(finishingInput);
         mStatsUtilsManager.onFinishInputView();
@@ -815,6 +907,8 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onFinishInput() {
+        closeInternalInputPanel();
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
         mHandler.onFinishInput();
         BackgroundGatheringCache.saveOrClear(this);
     }
@@ -852,7 +946,29 @@ public class LatinIME extends InputMethodService implements
     }
 
     private void onStartInputInternal(final EditorInfo editorInfo, final boolean restarting) {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
         super.onStartInput(editorInfo, restarting);
+        // R2.5.2c: release opt-in OR isolated debug ADB gate; evaluated only at editor start.
+        if (mR252ColorLifecycle != null) mR252ColorLifecycle.refreshActivation(this);
+        // Session identity only. No palette is applied or view rebuilt in phase B.
+        if (mR252ColorLifecycle != null) {
+            final Configuration conf = getResources().getConfiguration();
+            final boolean isDark = (conf.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+            // InputBinding represents the client, not the keyboard display.
+            // Do not use getDisplay()/mDisplayContext: the visible IME is on phone.
+            final android.view.inputmethod.InputBinding binding = getCurrentInputBinding();
+            final android.os.IBinder connectionToken = binding == null
+                    ? null : binding.getConnectionToken();
+            final Integer editorConnectionId = connectionToken == null
+                    ? null : connectionToken.hashCode();
+            mR252ColorLifecycle.onEditorStart(editorInfo == null ? null : editorInfo.packageName,
+                    editorInfo == null ? 0 : editorInfo.fieldId,
+                    editorInfo == null ? 0 : editorInfo.inputType,
+                    editorInfo == null ? 0 : editorInfo.imeOptions,
+                    null /* editor display is unavailable, never use the IME display */,
+                    restarting, isDark, editorConnectionId);
+        }
 
         final RichInputMethodSubtype subtypeForApp = editorInfo == null
             ? null :
@@ -866,7 +982,9 @@ public class LatinIME extends InputMethodService implements
     }
 
     void onStartInputViewInternal(final EditorInfo editorInfo, final boolean restarting) {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
         super.onStartInputView(editorInfo, restarting);
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
 
         setGestureDataGatheringMode(editorInfo, restarting);
 
@@ -883,14 +1001,20 @@ public class LatinIME extends InputMethodService implements
         boolean inputTypeChanged = !currentSettingsValues.isSameInputType(editorInfo);
         boolean isDifferentTextField = !restarting || inputTypeChanged;
 
-        // we want to reload the settings before calling updateKeyboardTheme, because updateKeyboardTheme reads SettingsValues.mToolbarMode
-        if (isDifferentTextField || !currentSettingsValues.hasSameOrientation(getResources().getConfiguration())) {
+        // R2.5.2: compute once at the input boundary; workers never repaint the view.
+        // Existing composition/selection detection is boolean-only (no editor text read).
+        final boolean r252PaletteBoundary = mR252ColorLifecycle != null
+                && mR252ColorLifecycle.prepareAtInputBoundary(this, restarting,
+                        isComposingForPalette(), mInputLogic.mConnection.hasSelection());
+        // Only reload settings for existing reasons or an effective palette change.
+        if (isDifferentTextField || !currentSettingsValues.hasSameOrientation(getResources().getConfiguration())
+                || r252PaletteBoundary) {
             loadSettings();
             if (hasSuggestionStripView())
                 mSuggestionStripView.updateVoiceKey();
         }
 
-        switcher.updateKeyboardTheme(mDisplayContext);
+        switcher.updateKeyboardTheme(mDisplayContext, r252PaletteBoundary);
         MainKeyboardView mainKeyboardView = switcher.getMainKeyboardView();
         currentSettingsValues = mSettings.getCurrent(); // settingsValues may have been reloaded
 
@@ -1004,6 +1128,8 @@ public class LatinIME extends InputMethodService implements
             }
         }
 
+        if (mSuggestionStripView != null) mSuggestionStripView.refreshAiAccess();
+        if(mAiKeyboardAssistant!=null&&!helium314.keyboard.latin.ai.AiSettingsActivity.isEnabled(this)){mAiKeyboardAssistant.close();mAiKeyboardAssistant=null;}
         mainKeyboardView.setMainDictionaryAvailability(mDictionaryFacilitator.hasAtLeastOneInitializedMainDictionary());
         mainKeyboardView.setKeyPreviewPopupEnabled(currentSettingsValues.mKeyPreviewPopupOn);
         mainKeyboardView.setSlidingKeyInputPreviewEnabled(currentSettingsValues.mSlidingKeyInputPreviewEnabled);
@@ -1013,6 +1139,9 @@ public class LatinIME extends InputMethodService implements
                 currentSettingsValues.mGestureFloatingPreviewTextEnabled);
 
         if (TRACE) Debug.startMethodTracing("/data/trace/latinime");
+        final R252bHarnessObserver boundaryObserver = sR252bHarnessObserver;
+        if (boundaryObserver != null)
+            boundaryObserver.onInputBoundary(mInputView, editorInfo, restarting);
     }
 
     @Override
@@ -1030,6 +1159,7 @@ public class LatinIME extends InputMethodService implements
     public void onWindowHidden() {
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         if (mainKeyboardView != null) {
             mainKeyboardView.closing();
@@ -1038,6 +1168,8 @@ public class LatinIME extends InputMethodService implements
     }
 
     void onFinishInputInternal() {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
+        if (mR252ColorLifecycle != null) mR252ColorLifecycle.onEditorFinish();
         super.onFinishInput();
         Log.i(TAG, "onFinishInput");
 
@@ -1055,6 +1187,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     private void cleanupInternalStateForFinishInput() {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
         // Remove pending messages related to update suggestions
         mHandler.cancelUpdateSuggestionStrip();
         // Should do the following in onFinishInputInternal but until JB MR2 it's not called :(
@@ -1070,8 +1203,13 @@ public class LatinIME extends InputMethodService implements
     public void onUpdateSelection(final int oldSelStart, final int oldSelEnd,
                                   final int newSelStart, final int newSelEnd,
                                   final int composingSpanStart, final int composingSpanEnd) {
+        if(mTextStickerSuggestions!=null&&(newSelStart!=mInputLogic.mConnection.getExpectedSelectionStart()
+                ||newSelEnd!=mInputLogic.mConnection.getExpectedSelectionEnd()))mTextStickerSuggestions.invalidate();
+        if (isInternalInputPanelShowing() && (oldSelStart != newSelStart || oldSelEnd != newSelEnd))
+            closeInternalInputPanel();
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 composingSpanStart, composingSpanEnd);
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onSelectionChanged(newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
@@ -1133,6 +1271,8 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void hideWindow() {
+        final R252bHarnessObserver observer = sR252bHarnessObserver;
+        if (observer != null) observer.onWindowHide();
         Log.i(TAG, "hideWindow");
         if (hasSuggestionStripView() && mSettings.getCurrent().mToolbarMode == ToolbarMode.EXPANDABLE)
             mSuggestionStripView.setToolbarVisibility(false);
@@ -1178,17 +1318,8 @@ public class LatinIME extends InputMethodService implements
             return;
         }
 
-        final ArrayList<SuggestedWords.SuggestedWordInfo> applicationSuggestedWords =
-                SuggestedWords.getFromApplicationSpecifiedCompletions(
-                        applicationSpecifiedCompletions);
-        final SuggestedWords suggestedWords = new SuggestedWords(applicationSuggestedWords,
-                null /* rawSuggestions */,
-                null /* typedWord */,
-                false /* typedWordValid */,
-                false /* willAutoCorrect */,
-                false /* isObsoleteSuggestions */,
-                SuggestedWords.INPUT_STYLE_APPLICATION_SPECIFIED /* inputStyle */,
-                SuggestedWords.NOT_A_SEQUENCE_NUMBER);
+        final SuggestedWords suggestedWords =
+                SuggestedWords.getFromApplicationSpecifiedCompletions(applicationSpecifiedCompletions);
         // When in fullscreen mode, show completions generated by the application forcibly
         setSuggestedWords(suggestedWords);
     }
@@ -1214,7 +1345,7 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         final int stripHeight = mKeyboardSwitcher.isShowingStripContainer() ? mKeyboardSwitcher.getStripContainer().getHeight() : 0;
-        int visibleTopY = inputHeight - visibleKeyboardView.getHeight() - stripHeight;
+        int visibleTopY = inputHeight - (visibleKeyboardView.isShown() ? visibleKeyboardView.getHeight() : 0) - stripHeight;
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = getResources().getDisplayMetrics().heightPixels;
 
@@ -1223,7 +1354,8 @@ public class LatinIME extends InputMethodService implements
         }
 
         // Need to set expanded touchable region only if a keyboard view is being shown.
-        if (visibleKeyboardView.isShown()) {
+        // When using a floating keyboard and the showToolbarOnly setting, the wrapper view may be hidden but we still have a view
+        if (visibleKeyboardView.isShown() || (mSettings.getCurrent().mIsFloatingKeyboard && mInputView.isShown())) {
             int touchLeft = 0;
             int touchTop = mKeyboardSwitcher.isShowingPopupKeysPanel() ? 0 : visibleTopY;
             int touchRight = visibleKeyboardView.getWidth();
@@ -1233,7 +1365,7 @@ public class LatinIME extends InputMethodService implements
                 touchLeft = xy.component1();
                 touchTop = xy.component2();
                 touchRight = touchLeft + mSettings.getCurrent().mFloatingWidth;
-                touchBottom = touchTop + mSettings.getCurrent().mFloatingHeight + stripHeight + (int)FloatingKeyboardUtils.getFloatingHandleHeight(getResources());
+                touchBottom = touchTop + inputHeight;
             }
             outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION;
             outInsets.touchableRegion.set(touchLeft, touchTop, touchRight, touchBottom);
@@ -1292,11 +1424,11 @@ public class LatinIME extends InputMethodService implements
             // without NO_FULLSCREEN doesn't work as expected. Because of this we need this
             // hack for now.  Let's get rid of this once the framework gets fixed.
             final EditorInfo ei = getCurrentInputEditorInfo();
-            if (ei == null) return false;
+            if (ei == null) { return false; }
             final boolean noExtractUi = (ei.imeOptions & EditorInfo.IME_FLAG_NO_EXTRACT_UI) != 0;
             final boolean noFullscreen = (ei.imeOptions & EditorInfo.IME_FLAG_NO_FULLSCREEN) != 0;
-            if (noExtractUi || noFullscreen) return false;
-            if (mKeyboardSwitcher.getVisibleKeyboardView() == null || mSuggestionStripView == null) return false;
+            if (noExtractUi || noFullscreen) { return false; }
+            if (mKeyboardSwitcher.getVisibleKeyboardView() == null || mSuggestionStripView == null) { return false; }
             final int usedHeight = mKeyboardSwitcher.getVisibleKeyboardView().getHeight() + mSuggestionStripView.getHeight();
             final int availableHeight = getResources().getDisplayMetrics().heightPixels;
             return usedHeight > availableHeight * 0.6; // if we have less than 40% available, use fullscreen mode
@@ -1345,11 +1477,13 @@ public class LatinIME extends InputMethodService implements
     }
 
     public int getCurrentAutoCapsState() {
+        if (isGifSearchTyping()) return 0;
         return mInputLogic.getCurrentAutoCapsState(mSettings.getCurrent());
     }
 
     @Nullable
     public RecapitalizeMode getCurrentRecapitalizeState() {
+        if (isGifSearchTyping()) return null;
         return mInputLogic.getCurrentRecapitalizeState();
     }
 
@@ -1371,7 +1505,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     public boolean showInputPickerDialog() {
-        if (isShowingOptionDialog()) return false;
+        if (isShowingOptionDialog()) { return false; }
         if (mRichImm.hasMultipleEnabledIMEsOrSubtypes(true)) {
             mOptionsDialog = InputMethodPickerKt.createInputMethodPickerDialog(this, mRichImm, mKeyboardSwitcher.getMainKeyboardView().getWindowToken());
             mOptionsDialog.show();
@@ -1390,8 +1524,7 @@ public class LatinIME extends InputMethodService implements
         final boolean switchIme = mSettings.getCurrent().mLanguageSwitchKeyToOtherImes;
 
         // switch IME if wanted and possible
-        if (switchIme && !switchSubtype && ImeCompat.INSTANCE.switchInputMethod(this))
-            return;
+        if (switchIme && !switchSubtype && ImeCompat.INSTANCE.switchInputMethod(this)) { return; }
         final boolean hasMoreThanOneSubtype = mRichImm.hasMultipleEnabledSubtypesInThisIme(true);
         // switch subtype if wanted, do nothing if no other subtype is available
         if (switchSubtype && !switchIme) {
@@ -1417,6 +1550,52 @@ public class LatinIME extends InputMethodService implements
         mSubtypeState.switchSubtype(mRichImm);
     }
 
+    public DictionaryFacilitator getAiDictionary(){return mDictionaryFacilitator;}
+    /** Read-only composing flag for R2.5.2b palette safety; legacy AI API remains unchanged. */
+    public boolean isComposingForPalette() { return mInputLogic.isComposingForPalette(); }
+
+    public boolean hasAiComposition(){return !mInputLogic.getAiComposingWord().isEmpty();}
+    /** An explicit mic action ends composition without autocorrecting or deleting the draft. */
+    public void finishCompositionForVoice(){if(hasAiComposition())mInputLogic.finishInput();}
+    public void showAiContextSuggestions(SuggestedWords words){
+        if(mSuggestionStripView!=null&&!mSuggestionStripView.isAiActive())
+            mSuggestionStripView.setSuggestions(words,mRichImm.getCurrentSubtype().isRtlSubtype());
+    }
+    public void onAiInputSubmitted(){if(mAiKeyboardAssistant!=null)mAiKeyboardAssistant.onInputSubmitted();}
+    public void onAiLetterTyped() {
+        if (!helium314.keyboard.latin.ai.AiSettingsActivity.automaticNetworkAllowed(this)) return;
+        if (mAiKeyboardAssistant == null) mAiKeyboardAssistant = new AiKeyboardAssistant(this);
+        mAiKeyboardAssistant.scheduleAutomaticGemini();
+    }
+    public void onLocalWordBoundary() {
+        if (!helium314.keyboard.latin.ai.AiSettingsActivity.typingEnabled(this)) { return; }
+        if (mAiKeyboardAssistant == null) mAiKeyboardAssistant = new AiKeyboardAssistant(this);
+        mAiKeyboardAssistant.onWordBoundary();
+    }
+    public boolean undoLocalCorrectionOnBackspace() {
+        return mAiKeyboardAssistant != null && mAiKeyboardAssistant.undoAutomaticOnBackspace();
+    }
+
+    public void onNativeCorrectionReverted(String typed,String replacement){
+        if (!helium314.keyboard.latin.ai.AiSettingsActivity.typingEnabled(this)) { return; }
+        if(mAiKeyboardAssistant==null) { mAiKeyboardAssistant=new AiKeyboardAssistant(this); }
+        mAiKeyboardAssistant.onNativeCorrectionReverted(typed,replacement);
+    }
+    public RichInputConnection getAiInputConnection() { return mInputLogic.mConnection; }
+    public boolean applyAiReplacement(int start, int end, CharSequence expected, CharSequence replacement) {
+        boolean accepted = mInputLogic.applyAiReplacement(start, end, expected, replacement);
+        if (accepted) mHandler.postResumeSuggestions(false);
+        return accepted;
+    }
+
+    @Override
+    public void onAiAction(final String action) {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
+        if (mSuggestionStripView == null) { return; }
+        if (mAiKeyboardAssistant == null) mAiKeyboardAssistant = new AiKeyboardAssistant(this);
+        mAiKeyboardAssistant.onAction(action, mSuggestionStripView);
+    }
+
     // Implementation of {@link SuggestionStripView.Listener}.
     @Override
     public void onCodeInput(final int codePoint, final int x, final int y, final boolean isKeyRepeat) {
@@ -1426,38 +1605,68 @@ public class LatinIME extends InputMethodService implements
     // This method is public for testability of LatinIME, but also in the future it should
     // completely replace #onCodeInput.
     public void onEvent(@NonNull final Event event) {
+        View panel = mKeyboardSwitcher.getInternalInputPanel();
+        if (panel instanceof helium314.keyboard.keyboard.gifs.InternalInputPanel) {
+            helium314.keyboard.keyboard.gifs.InternalInputPanel input = (helium314.keyboard.keyboard.gifs.InternalInputPanel)panel;
+            if (event.getText() != null) input.onTextInput(event.getText().toString());
+            else input.onCodeInput(event.getCodePoint() > 0 ? event.getCodePoint() : event.getKeyCode());
+            if (panel instanceof helium314.keyboard.keyboard.gifs.GifPanel
+                    && ((helium314.keyboard.keyboard.gifs.GifPanel)panel).isSearchTyping()) {
+                int code = event.getKeyCode();
+                if (!event.isFunctionalKeyEvent() || code == KeyCode.SYMBOL || code == KeyCode.ALPHA
+                        || code == KeyCode.SYMBOL_ALPHA || code == KeyCode.SHIFT || code == KeyCode.EMOJI)
+                    mKeyboardSwitcher.onEvent(event, 0, null);
+            }
+            return;
+        }
+        if(KeyCode.VOICE_INPUT==event.getKeyCode()&&helium314.keyboard.latin.ai.AiSettingsActivity.dictationEnabled(this)) {
+            if(mAiKeyboardAssistant==null) { mAiKeyboardAssistant=new AiKeyboardAssistant(this); }
+            if(mSuggestionStripView!=null)mAiKeyboardAssistant.onAction("Dictado",mSuggestionStripView);
+            return;
+        }
+        if(mAiKeyboardAssistant!=null&&event.isFunctionalKeyEvent()&&event.getKeyCode()!=KeyCode.DELETE)
+            mAiKeyboardAssistant.onInputSubmitted();
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onUserInput(event.getKeyCode() == KeyCode.DELETE);
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
             mRichImm.switchToShortcutIme(this);
         }
-        final InputTransaction completeInputTransaction =
-                mInputLogic.onCodeInput(mSettings.getCurrent(), event,
-                        mKeyboardSwitcher.getKeyboardCapsMode(),
-                        mKeyboardSwitcher.getCurrentKeyboardScript(), mHandler);
+        InputTransaction completeInputTransaction =
+                mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
     public void onTextInput(@Nullable String rawText) {
-        if (rawText == null) return;
+        View panel = mKeyboardSwitcher.getInternalInputPanel();
+        if (panel instanceof helium314.keyboard.keyboard.gifs.InternalInputPanel) {
+            ((helium314.keyboard.keyboard.gifs.InternalInputPanel)panel).onTextInput(rawText);
+            return;
+        }
+        if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onUserInput();
+        if (rawText == null) { return; }
         // TODO: have the keyboard pass the correct key code when we need it.
         Event event = Event.createSoftwareTextEvent(rawText, KeyCode.MULTIPLE_CODE_POINTS, null);
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),
             event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
-        mInputLogic.restartSuggestionsOnWordTouchedByCursor(mSettings.getCurrent(), mKeyboardSwitcher.getCurrentKeyboardScript());
+        mInputLogic.restartSuggestionsOnWordTouchedByCursor(mSettings.getCurrent());
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
     public void onStartBatchInput() {
+        if (isInternalInputPanelShowing()) { return; }
+        if(mAiKeyboardAssistant!=null)mAiKeyboardAssistant.onUserInput();
         mInputLogic.onStartBatchInput(mSettings.getCurrent(), mKeyboardSwitcher, mHandler);
         mGestureConsumer.onGestureStarted(mRichImm.getCurrentSubtypeLocale(), mKeyboardSwitcher.getKeyboard());
     }
 
     public void onUpdateBatchInput(final InputPointers batchPointers) {
+        if (isInternalInputPanelShowing()) { return; }
         mInputLogic.onUpdateBatchInput(batchPointers);
     }
 
     public void onEndBatchInput(final InputPointers batchPointers) {
+        if (isInternalInputPanelShowing()) { return; }
         mInputLogic.onEndBatchInput(batchPointers);
         mGestureConsumer.onGestureCompleted(batchPointers);
     }
@@ -1493,9 +1702,22 @@ public class LatinIME extends InputMethodService implements
         return null != mSuggestionStripView;
     }
 
-    private void setSuggestedWords(final SuggestedWords suggestedWords) {
+    private void setSuggestedWords(SuggestedWords suggestedWords) {
+        suggestedWords=helium314.keyboard.latin.ai.NativeAutoCorrectionPolicy.protect(suggestedWords);
+        if(helium314.keyboard.latin.ai.AiSettingsActivity.typingEnabled(this)) {
+            if(mAiKeyboardAssistant==null) { mAiKeyboardAssistant=new AiKeyboardAssistant(this); }
+            suggestedWords=mAiKeyboardAssistant.protectNativeSuggestions(suggestedWords);
+        }
+        if(helium314.keyboard.latin.ai.AiSettingsActivity.styleEnabled(this)) {
+            if(mAiKeyboardAssistant==null) { mAiKeyboardAssistant=new AiKeyboardAssistant(this); }
+            suggestedWords=mAiKeyboardAssistant.rankStylePredictions(suggestedWords);
+        }
         final SettingsValues currentSettingsValues = mSettings.getCurrent();
         mInputLogic.setSuggestedWords(suggestedWords);
+        if(helium314.keyboard.latin.ai.AiSettingsActivity.typingEnabled(this)) {
+            if(mAiKeyboardAssistant==null) { mAiKeyboardAssistant=new AiKeyboardAssistant(this); }
+            mAiKeyboardAssistant.onPredictions(suggestedWords,mSuggestionStripView);
+        }
         // TODO: Modify this when we support suggestions with hard keyboard
         if (!hasSuggestionStripView()) {
             return;
@@ -1521,6 +1743,9 @@ public class LatinIME extends InputMethodService implements
             if (currentSettingsValues.mAutoHideToolbar && !noSuggestionsFromDictionaries) {
                 mSuggestionStripView.setToolbarVisibility(false);
             }
+            if(mTextStickerSuggestions==null&&hasAiComposition()&&mSuggestionStripView.canShowTextStickerSuggestion())
+                mTextStickerSuggestions=new helium314.keyboard.latin.gifs.TextStickerSuggestionController(this);
+            if(mTextStickerSuggestions!=null)mTextStickerSuggestions.refresh(mSuggestionStripView);
         }
     }
 
@@ -1551,12 +1776,18 @@ public class LatinIME extends InputMethodService implements
     // interface
     @Override
     public void pickSuggestionManually(final SuggestedWordInfo suggestionInfo) {
+        if(suggestionInfo instanceof AiKeyboardAssistant.ContextSuggestion){
+            if(mAiKeyboardAssistant!=null)mAiKeyboardAssistant.acceptContextSuggestion((AiKeyboardAssistant.ContextSuggestion)suggestionInfo);
+            return;
+        }
+        final String aiTyped=mInputLogic.getAiComposingWord();
         final InputTransaction completeInputTransaction = mInputLogic.onPickSuggestionManually(
                 mSettings.getCurrent(), suggestionInfo,
                 mKeyboardSwitcher.getKeyboardCapsMode(),
-                mKeyboardSwitcher.getCurrentKeyboardScript(),
                 mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
+        if(mAiKeyboardAssistant!=null&&mInputLogic.getAiComposingWord().isEmpty())
+            mAiKeyboardAssistant.onExplicitCandidate(aiTyped,suggestionInfo.mWord);
     }
 
     /**
@@ -1564,7 +1795,7 @@ public class LatinIME extends InputMethodService implements
      *  returns whether a clipboard suggestion has been set.
      */
     public boolean tryShowClipboardSuggestion() {
-        if (!hasSuggestionStripView()) return false;
+        if (!hasSuggestionStripView()) { return false; }
         View clipboardView = mClipboardHistoryManager.getClipboardSuggestionView(getCurrentInputEditorInfo(), mSuggestionStripView);
         if (clipboardView != null) {
             mSuggestionStripView.setExternalSuggestionView(clipboardView, false);
@@ -1668,12 +1899,10 @@ public class LatinIME extends InputMethodService implements
             // No need to feedback when repeat delete/cursor keys will have no effect.
             switch (code) {
             case KeyCode.DELETE, KeyCode.ARROW_LEFT, KeyCode.ARROW_UP, KeyCode.WORD_LEFT, KeyCode.PAGE_UP:
-                if (!mInputLogic.mConnection.canDeleteCharacters())
-                    return;
+                if (!mInputLogic.mConnection.canDeleteCharacters()) { return; }
                 break;
             case KeyCode.ARROW_RIGHT, KeyCode.ARROW_DOWN, KeyCode.WORD_RIGHT, KeyCode.PAGE_DOWN:
-                if (!mInputLogic.mConnection.hasTextAfterCursor())
-                    return;
+                if (!mInputLogic.mConnection.hasTextAfterCursor()) { return; }
                 break;
             }
             // TODO: Use event time that the last feedback has been generated instead of relying on
@@ -1692,15 +1921,34 @@ public class LatinIME extends InputMethodService implements
     // Hooks for hardware keyboard
     @Override
     public boolean onKeyDown(final int keyCode, final KeyEvent keyEvent) {
-        if (mKeyboardActionListener.onKeyDown(keyCode, keyEvent))
+        View panel = mKeyboardSwitcher.getInternalInputPanel();
+        if (panel instanceof helium314.keyboard.keyboard.gifs.InternalInputPanel) {
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                mConsumeInternalPanelBack = true;
+                closeInternalInputPanel();
+            } else {
+                int code = keyCode == KeyEvent.KEYCODE_DEL ? KeyCode.DELETE :
+                    keyCode == KeyEvent.KEYCODE_ENTER ? 10 : keyEvent.getUnicodeChar();
+                ((helium314.keyboard.keyboard.gifs.InternalInputPanel)panel).onCodeInput(code);
+            }
             return true;
+        }
+        if ((keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) && mSuggestionStripView != null && mSuggestionStripView.isAiActive()) {
+            if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();
+            return true;
+        }
+        if (mKeyboardActionListener.onKeyDown(keyCode, keyEvent)) { return true; }
         return super.onKeyDown(keyCode, keyEvent);
     }
 
     @Override
     public boolean onKeyUp(final int keyCode, final KeyEvent keyEvent) {
-        if (mKeyboardActionListener.onKeyUp(keyCode, keyEvent))
+        if (mConsumeInternalPanelBack && (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+            mConsumeInternalPanelBack = false;
             return true;
+        }
+        if (isInternalInputPanelShowing()) { return true; }
+        if (mKeyboardActionListener.onKeyUp(keyCode, keyEvent)) { return true; }
         return super.onKeyUp(keyCode, keyEvent);
     }
 
@@ -1745,6 +1993,42 @@ public class LatinIME extends InputMethodService implements
                 | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         startActivity(intent);
+    }
+
+    public void showGifPanel() {
+        showInternalInputPanel(new helium314.keyboard.keyboard.gifs.GifPanel(this));
+    }
+
+    public void showInternalInputPanel(final View panel) {
+        if(mTextStickerSuggestions!=null)mTextStickerSuggestions.invalidate();
+        if (!(panel instanceof helium314.keyboard.keyboard.gifs.InternalInputPanel))
+            throw new IllegalArgumentException("Internal panel must own its input lifecycle");
+        // Voice entry already reset the assistant before acquiring its recording lease.
+        // A panel mount is not an editor transition. Keep real focus-loss cleanup intact.
+        if (mAiKeyboardAssistant != null
+                && !(panel instanceof helium314.keyboard.latin.ai.dictation.DictationPanel)) {
+            mAiKeyboardAssistant.onNewEditor();
+        }
+        mKeyboardSwitcher.showInternalInputPanel(panel);
+    }
+
+    private boolean isGifSearchTyping() {
+        View panel = mKeyboardSwitcher == null ? null : mKeyboardSwitcher.getInternalInputPanel();
+        return panel instanceof helium314.keyboard.keyboard.gifs.GifPanel
+                && ((helium314.keyboard.keyboard.gifs.GifPanel)panel).isSearchTyping();
+    }
+
+    public void setGifSearchTyping(final View panel, final boolean typing) {
+        if (mKeyboardSwitcher != null && mKeyboardSwitcher.getInternalInputPanel() == panel)
+            mKeyboardSwitcher.setGifSearchTyping(panel, typing);
+    }
+
+    public void closeInternalInputPanel() {
+        if (mKeyboardSwitcher != null) mKeyboardSwitcher.closeInternalInputPanel();
+    }
+
+    public boolean isInternalInputPanelShowing() {
+        return mKeyboardSwitcher != null && mKeyboardSwitcher.getInternalInputPanel() != null;
     }
 
     public void launchEmojiSearch() {
@@ -1804,6 +2088,7 @@ public class LatinIME extends InputMethodService implements
 
         Printer p = new PrintWriterPrinter(fout);
         p.println("LatinIME state :");
+        p.println(mAiKeyboardAssistant==null?"LocalReview assistant=inactive":mAiKeyboardAssistant.localReviewDiagnostics());
         p.println("  VersionCode = " + BuildConfig.VERSION_CODE);
         p.println("  VersionName = " + BuildConfig.VERSION_NAME);
         Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
@@ -1818,9 +2103,7 @@ public class LatinIME extends InputMethodService implements
     @SuppressWarnings("deprecation")
     private void setNavigationBarColor() {
         final Window window = getWindow().getWindow();
-        if (window == null)
-            return;
-
+        if (window == null) { return; }
         // Jorge personal build: keep the IME navigation bar visually transparent so the host app
         // continues behind the keyboard instead of showing an opaque gray/white strip.
         mOriginalNavBarColor = window.getNavigationBarColor();
@@ -1835,9 +2118,7 @@ public class LatinIME extends InputMethodService implements
             window.setNavigationBarContrastEnforced(false);
         }
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)
-            return;
-
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { return; }
         final View view = window.getDecorView();
         mOriginalNavBarFlags = view.getSystemUiVisibility();
 
@@ -1867,8 +2148,7 @@ public class LatinIME extends InputMethodService implements
             window.setNavigationBarContrastEnforced(mOriginalNavBarContrastEnforced);
         }
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)
-            return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { return; }
         final View view = window.getDecorView();
         view.setSystemUiVisibility(mOriginalNavBarFlags);
     }
@@ -1891,6 +2171,7 @@ public class LatinIME extends InputMethodService implements
         super.onTrimMemory(level);
         switch (level) {
             case TRIM_MEMORY_RUNNING_LOW, TRIM_MEMORY_RUNNING_CRITICAL, TRIM_MEMORY_COMPLETE -> {
+                if(mAiKeyboardAssistant!=null)mAiKeyboardAssistant.onMemoryPressure();
                 KeyboardLayoutSet.Companion.onSystemLocaleChanged(); // clears caches, nothing else
                 mKeyboardSwitcher.trimMemory();
             }

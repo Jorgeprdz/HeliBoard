@@ -6,20 +6,38 @@ plugins {
     kotlin("plugin.compose") version "2.4.0"
 }
 
+val modernInk = providers.gradleProperty("tacticModernInk").orNull == "true"
+
 android {
+    sourceSets.getByName("main").res.srcDir("src/typingOptions/res")
+    sourceSets.getByName("main").java.srcDir(if (modernInk) "src/inkModern/java" else "src/inkLegacy/java")
     compileSdk = 37
 
     defaultConfig {
         applicationId = "com.jorgeprdz.ioskeyboard"
         minSdk = 21
+        if (modernInk) minSdk = 23
         targetSdk = 37
-        versionCode = 4104
-        versionName = "4.1-iosglass.4"
+        versionCode = providers.environmentVariable("HELIBOARD_VERSION_CODE").map(String::toInt).getOrElse(4141)
+        versionName = providers.environmentVariable("HELIBOARD_VERSION_NAME").getOrElse("4.1-iosglass.8-ai-r242-intelligent-writing-preview")
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+
+    // Opt-in durable owner signing identity; secrets remain outside the repository.
+    val ownerSigningDir = providers.environmentVariable("HELIBOARD_SIGNING_DIR").orNull
+    val ownerSigning = ownerSigningDir?.let { directory ->
+        signingConfigs.create("ownerPersistent") {
+            storeFile = File(directory, "heliboard-r2.p12")
+            storeType = "PKCS12"
+            val privatePassword = File(directory, "signing-password").readText().trim()
+            storePassword = privatePassword
+            keyPassword = privatePassword
+            keyAlias = "heliboard-r2"
+        }
     }
 
     buildTypes {
@@ -28,6 +46,8 @@ android {
             isShrinkResources = false
             isDebuggable = false
             isJniDebuggable = false
+            // Never sign a release with CI's temporary debug identity.
+            if (ownerSigning != null) signingConfig = ownerSigning
         }
         create("nouserlib") { // same as release, but does not allow the user to provide a library
             isMinifyEnabled = true
@@ -41,6 +61,16 @@ android {
             isMinifyEnabled = true
             isJniDebuggable = false
             applicationIdSuffix = ".debug"
+            if (ownerSigning != null) signingConfig = ownerSigning
+        }
+        // Experiment-only DEBUG-derived APK with isolated package AND content provider authorities.
+        // Does not affect release, normal debug or the protected debugNoMinify variant.
+        create("r252cDebug") {
+            initWith(getByName("debug"))
+            isDebuggable = true
+            applicationIdSuffix = ".debug.r252c"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
         }
         create("runTests") { // build variant for running tests on CI that skips tests known to fail
             isMinifyEnabled = false
@@ -52,10 +82,11 @@ android {
             isJniDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".debug"
+            if (ownerSigning != null) signingConfig = ownerSigning
         }
 
         androidComponents.onVariants { variant: ApplicationVariant ->
-            if (variant.buildType == "debug") {
+            if (variant.buildType == "debug" || variant.buildType == "r252cDebug") {
                 // got a little too big for GitHub after some dependency upgrades, so we remove the largest dictionary
                 variant.androidResources.ignoreAssetsPatterns = listOf("main_ro.dict")
                 variant.proguardFiles = emptyList()
@@ -77,10 +108,13 @@ android {
         compose = true
     }
 
-    externalNativeBuild {
-        ndkBuild {
-            path = File("src/main/jni/Android.mk")
-        }
+    // Local ARM build may reuse verified unchanged native libraries from the owner-signed
+    // installed APK. CI/default builds always compile the complete corresponding sources.
+    val verifiedNativeDirectory = providers.environmentVariable("HELIBOARD_VERIFIED_NATIVE_DIR").orNull
+    if (verifiedNativeDirectory == null) {
+        externalNativeBuild { ndkBuild { path = File("src/main/jni/Android.mk") } }
+    } else {
+        sourceSets.getByName("main").jniLibs.srcDir(verifiedNativeDirectory)
     }
     ndkVersion = "28.0.13004108"
 
@@ -88,6 +122,8 @@ android {
         jniLibs {
             // shrinks APK by 3 MB, zipped size unchanged
             useLegacyPackaging = true
+            // Retired Qwen experiment; preserve gesture/dictionary/handwriting native libraries.
+            excludes += "**/libheliboard_writing.so"
         }
     }
 
@@ -98,6 +134,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -115,6 +152,15 @@ android {
 }
 
 dependencies {
+    implementation("com.google.android.gms:play-services-auth:21.4.0")
+
+    // Expressive Views scoped to temporary AI surfaces; alpha04 preserves API 21 support.
+    implementation("com.google.android.material:material:1.14.0-alpha04")
+
+    implementation("com.google.mlkit:digital-ink-recognition:" + if (modernInk) "19.0.0" else "18.1.0")
+    // Public initialization-failure hook (2.7's version was library-restricted).
+    implementation("androidx.work:work-runtime:2.8.1")
+
     // androidx
     implementation("androidx.core:core-ktx:1.17.0") // 1.18.0 requires minSdk 23
     implementation("androidx.recyclerview:recyclerview:1.4.0")
@@ -144,3 +190,4 @@ dependencies {
     testImplementation("androidx.test:runner:1.7.0")
     testImplementation("androidx.test:core:1.7.0")
 }
+

@@ -112,6 +112,11 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * This contains the committed text immediately preceding the cursor and the composing
      * text, if any. It is refreshed when the cursor moves by calling upon the TextView.
      */
+    public String getExtendedWordPrefix(String typed) {
+        if (!typed.contentEquals(mComposingText)) return "";
+        return ExtendedWord.INSTANCE.prefix(mCommittedTextBeforeComposingText, typed);
+    }
+
     private final StringBuilder mCommittedTextBeforeComposingText = new StringBuilder();
     /**
      * This contains the currently composing text, as LatinIME thinks the TextView is seeing it.
@@ -356,6 +361,40 @@ public final class RichInputConnection implements PrivateCommandPerformer {
                 }
             }
             mIC.commitText(mTempObjectForCommitText, newCursorPosition);
+        }
+    }
+
+    /** Confirmed AI edit: validate exact range content, check editor returns and refresh caches. */
+    public boolean replaceTextForAi(int start, int end, CharSequence expected, CharSequence replacement) {
+        InputConnection current = mParent.getCurrentInputConnection();
+        if (current == null || current != mIC || start < 0 || end < start || expected == null || replacement == null) return false;
+        int oldStart = mExpectedSelStart, oldEnd = mExpectedSelEnd;
+        boolean committed = false;
+        beginBatchEdit();
+        try {
+            if (!current.setSelection(start, end)) return false;
+            CharSequence actual = current.getSelectedText(0);
+            if(start==end) {
+                if(expected.length()!=0||oldStart!=start||oldEnd!=end)return false;
+                if(actual!=null&&actual.length()!=0)return false;
+            } else if (actual == null || !expected.toString().contentEquals(actual)) return false;
+            finishComposingText();
+            committed = current.commitText(replacement, 1);
+            if (committed) {
+                int desired=helium314.keyboard.latin.ai.AiCursorPolicy.afterReplacement(oldStart,oldEnd,start,end,replacement.length());
+                int fallback=start+replacement.length();
+                if(desired!=fallback&&!current.setSelection(desired,desired))desired=fallback;
+                mExpectedSelStart = mExpectedSelEnd = desired;
+                reloadTextCache();
+            }
+            return committed;
+        } finally {
+            if (!committed && oldStart >= 0 && oldEnd >= 0) {
+                current.setSelection(oldStart, oldEnd);
+                mExpectedSelStart = oldStart; mExpectedSelEnd = oldEnd;
+                reloadTextCache();
+            }
+            endBatchEdit();
         }
     }
 
@@ -759,13 +798,13 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         } else mIC.performContextMenuAction(android.R.id.selectAll);
     }
 
-    public void selectWord(final SpacingAndPunctuations spacingAndPunctuations, final String script) {
+    public void selectWord(SpacingAndPunctuations spacingAndPunctuations) {
         if (!isConnected()) return;
         if (mExpectedSelStart != mExpectedSelEnd) { // already something selected
             mIC.setSelection(mExpectedSelEnd, mExpectedSelEnd);
             return;
         }
-        final TextRange range = getWordRangeAtCursor(spacingAndPunctuations, script);
+        TextRange range = getWordRangeAtCursor(spacingAndPunctuations);
         if (range == null) return;
         mIC.setSelection(mExpectedSelStart - range.getNumberOfCharsInWordBeforeCursor(), mExpectedSelStart + range.getNumberOfCharsInWordAfterCursor());
     }
@@ -854,11 +893,9 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * Returns the text surrounding the cursor.
      *
      * @param spacingAndPunctuations the rules for spacing and punctuation
-     * @param script the script we consider to be writing words, as one of ScriptUtils.SCRIPT_*
      * @return a range containing the text surrounding the cursor (does NOT include the current selection, if any)
      */
-    @Nullable public TextRange getWordRangeAtCursor(final SpacingAndPunctuations spacingAndPunctuations,
-            final String script) {
+    @Nullable public TextRange getWordRangeAtCursor(SpacingAndPunctuations spacingAndPunctuations) {
         mIC = mParent.getCurrentInputConnection();
         if (!isConnected()) {
             return null;
@@ -868,7 +905,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
                 SLOW_INPUT_CONNECTION_ON_PARTIAL_RELOAD_MS,
                 NUM_CHARS_TO_GET_BEFORE_CURSOR,
                 InputConnection.GET_TEXT_WITH_STYLES);
-        final CharSequence after = getTextAfterCursorAndDetectLaggyConnection(
+        CharSequence after = getTextAfterCursorAndDetectLaggyConnection(
                 OPERATION_GET_WORD_RANGE_AT_CURSOR,
                 SLOW_INPUT_CONNECTION_ON_PARTIAL_RELOAD_MS,
                 NUM_CHARS_TO_GET_AFTER_CURSOR,
@@ -876,7 +913,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         if (before == null || after == null) {
             return null;
         }
-        return StringUtilsKt.getTouchedWordRange(before, after, script, spacingAndPunctuations);
+        return StringUtilsKt.getTouchedWordRange(before, after, spacingAndPunctuations);
     }
 
     public boolean isCursorTouchingWord(final SpacingAndPunctuations spacingAndPunctuations,
@@ -1027,14 +1064,20 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return mCommittedTextBeforeComposingText.indexOf(" ") != -1;
     }
 
-    public int getCharCountToDeleteBeforeCursor() {
+    public int getGraphemeLengthBeforeCursor() {
         int lastCodePoint = getCodePointBeforeCursor();
         if (StringUtils.mightBeEmoji(lastCodePoint) || Character.isSupplementaryCodePoint(lastCodePoint) || ConstantsKt.getCombiningRange().contains(lastCodePoint)) {
             CharSequence text = getTextBeforeCursor(NUM_CHARS_TO_GET_BEFORE_CURSOR, 0);
             if (TextUtils.isEmpty(text)) return 1;
-            return StringUtilsKt.getLastGrapheme(text.toString()).length();
+            return StringUtilsKt.getLastGraphemeLength(text);
         }
         return 1;
+    }
+
+    public int getWordLengthBeforeCursor(SpacingAndPunctuations spacingAndPunctuations) {
+        CharSequence text = getTextBeforeCursor(NUM_CHARS_TO_GET_BEFORE_CURSOR, 0);
+        if (TextUtils.isEmpty(text)) return 1;
+        return StringUtilsKt.getLastWordLength(text, spacingAndPunctuations);
     }
 
     public boolean hasLetterBeforeLastSpaceBeforeCursor() {

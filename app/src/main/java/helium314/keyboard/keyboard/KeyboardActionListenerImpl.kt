@@ -8,6 +8,7 @@ import android.view.inputmethod.InputMethodSubtype
 import androidx.core.util.forEach
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
+import helium314.keyboard.compat.CompatBreakIterator
 import helium314.keyboard.event.Event
 import helium314.keyboard.event.HangulEventDecoder
 import helium314.keyboard.event.HapticEvent
@@ -21,9 +22,9 @@ import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.InputPointers
+import helium314.keyboard.latin.common.WordBreakIterator
 import helium314.keyboard.latin.common.combiningRange
-import helium314.keyboard.latin.common.moveStepsToCharCount
-import helium314.keyboard.latin.define.ProductionFlags
+import helium314.keyboard.latin.common.stepsToCharCount
 import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
@@ -69,7 +70,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     override fun onKeyUp(keyCode: Int, keyEvent: KeyEvent): Boolean {
         emojiAltPhysicalKeyDetector.onKeyUp(keyEvent)
-        if (!ProductionFlags.IS_HARDWARE_KEYBOARD_SUPPORTED)
+        if (!settings.current.mEnableHardwareKeyboard)
             return false
 
         val keyIdentifier = keyEvent.deviceId.toLong() shl 32 + keyEvent.keyCode
@@ -78,7 +79,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     override fun onKeyDown(keyCode: Int, keyEvent: KeyEvent): Boolean {
         emojiAltPhysicalKeyDetector.onKeyDown(keyEvent)
-        if (!ProductionFlags.IS_HARDWARE_KEYBOARD_SUPPORTED)
+        if (!settings.current.mEnableHardwareKeyboard)
             return false
 
         val event: Event
@@ -95,7 +96,6 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             inputLogic.onCodeInput(
                 settings.current, event,
                 keyboardSwitcher.getKeyboardCapsMode(), // TODO: this is not necessarily correct for a hardware keyboard right now
-                keyboardSwitcher.getCurrentKeyboardScript(),
                 latinIME.mHandler
             )
             return true
@@ -155,6 +155,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     override fun onTextInput(text: String?) = latinIME.onTextInput(text)
 
     override fun onContent(content: InputContentInfoCompat) {
+        if (latinIME.isInternalInputPanelShowing) return
         val editorInfo = latinIME.currentInputEditorInfo
         val editorMimeTypes = EditorInfoCompat.getContentMimeTypes(editorInfo)
         if (editorMimeTypes.any { content.description.hasMimeType(it) }) {
@@ -178,65 +179,74 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     override fun onFinishSlidingInput() =
         keyboardSwitcher.onFinishSlidingInput(latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
 
-    override fun onCustomRequest(request: KeyboardActionListener.CustomAction) = when (request) {
-        KeyboardActionListener.CustomAction.SHOW_INPUT_METHOD_PICKER -> latinIME.showInputPickerDialog()
-        KeyboardActionListener.CustomAction.TOUCHPAD_ON -> {
-            keyboardSwitcher.mainKeyboardView?.alpha = 0.5f
-            true
-        }
-        KeyboardActionListener.CustomAction.TOUCHPAD_OFF -> {
-            keyboardSwitcher.mainKeyboardView?.alpha = 1f
-            true
-        }
-        KeyboardActionListener.CustomAction.PERFORM_HAPTIC -> {
-            performHapticFeedback(HapticEvent.KEY_LONG_PRESS)
-            true
-        }
-    }
-
-    override fun onHorizontalSpaceSwipe(steps: Int): Boolean = when (Settings.getValues().mSpaceSwipeHorizontal) {
-        KeyboardActionListener.SwipeAction.MOVE_CURSOR -> onMoveCursorHorizontally(steps)
-        KeyboardActionListener.SwipeAction.SWITCH_LANGUAGE -> onLanguageSlide(steps)
-        KeyboardActionListener.SwipeAction.TOGGLE_NUMPAD -> {
-            toggleLayout(LayoutDirective.Utility.NUMPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
-            true
-        }
-        KeyboardActionListener.SwipeAction.TOGGLE_DPAD -> {
-            toggleLayout(LayoutDirective.Utility.DPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
-            true
-        }
-        else -> false
-    }
-
-    override fun onVerticalSpaceSwipe(steps: Int): Boolean = when (Settings.getValues().mSpaceSwipeVertical) {
-        KeyboardActionListener.SwipeAction.MOVE_CURSOR -> onMoveCursorVertically(steps)
-        KeyboardActionListener.SwipeAction.SWITCH_LANGUAGE -> onLanguageSlide(steps)
-        KeyboardActionListener.SwipeAction.TOGGLE_NUMPAD -> {
-            toggleLayout(LayoutDirective.Utility.NUMPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
-            true
-        }
-        KeyboardActionListener.SwipeAction.TOGGLE_DPAD -> {
-            toggleLayout(LayoutDirective.Utility.DPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
-            true
-        }
-        KeyboardActionListener.SwipeAction.HIDE_KEYBOARD -> {
-            latinIME.requestHideSelf(0)
-            true
-        }
-        KeyboardActionListener.SwipeAction.TOUCHPAD_MODE -> {
-            // Activate touchpad mode - the actual cursor movement will be handled in PointerTracker
-
-            // Activation and ensure enough room for navigation.
-            val requiredSteps = 8
-
-            if (abs(steps) >= requiredSteps) {
-                TouchpadHandler.setTouchpadModeActive(true)
+    override fun onCustomRequest(request: KeyboardActionListener.CustomAction): Boolean {
+        if (latinIME.isInternalInputPanelShowing && request != KeyboardActionListener.CustomAction.PERFORM_HAPTIC) return true
+        return when (request) {
+            KeyboardActionListener.CustomAction.SHOW_INPUT_METHOD_PICKER -> latinIME.showInputPickerDialog()
+            KeyboardActionListener.CustomAction.TOUCHPAD_ON -> {
+                keyboardSwitcher.mainKeyboardView?.alpha = 0.5f
                 true
-            } else {
-                false
+            }
+            KeyboardActionListener.CustomAction.TOUCHPAD_OFF -> {
+                keyboardSwitcher.mainKeyboardView?.alpha = 1f
+                true
+            }
+            KeyboardActionListener.CustomAction.PERFORM_HAPTIC -> {
+                performHapticFeedback(HapticEvent.KEY_LONG_PRESS)
+                true
             }
         }
-        else -> false
+    }
+
+    override fun onHorizontalSpaceSwipe(steps: Int): Boolean {
+        if (latinIME.isInternalInputPanelShowing) return true
+        return when (Settings.getValues().mSpaceSwipeHorizontal) {
+            KeyboardActionListener.SwipeAction.MOVE_CURSOR -> onMoveCursorHorizontally(steps)
+            KeyboardActionListener.SwipeAction.SWITCH_LANGUAGE -> onLanguageSlide(steps)
+            KeyboardActionListener.SwipeAction.TOGGLE_NUMPAD -> {
+                toggleLayout(LayoutDirective.Utility.NUMPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
+                true
+            }
+            KeyboardActionListener.SwipeAction.TOGGLE_DPAD -> {
+                toggleLayout(LayoutDirective.Utility.DPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
+                true
+            }
+            else -> false
+        }
+    }
+
+    override fun onVerticalSpaceSwipe(steps: Int): Boolean {
+        if (latinIME.isInternalInputPanelShowing) return true
+        return when (Settings.getValues().mSpaceSwipeVertical) {
+            KeyboardActionListener.SwipeAction.MOVE_CURSOR -> onMoveCursorVertically(steps)
+            KeyboardActionListener.SwipeAction.SWITCH_LANGUAGE -> onLanguageSlide(steps)
+            KeyboardActionListener.SwipeAction.TOGGLE_NUMPAD -> {
+                toggleLayout(LayoutDirective.Utility.NUMPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
+                true
+            }
+            KeyboardActionListener.SwipeAction.TOGGLE_DPAD -> {
+                toggleLayout(LayoutDirective.Utility.DPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
+                true
+            }
+            KeyboardActionListener.SwipeAction.HIDE_KEYBOARD -> {
+                latinIME.requestHideSelf(0)
+                true
+            }
+            KeyboardActionListener.SwipeAction.TOUCHPAD_MODE -> {
+                // Activate touchpad mode - the actual cursor movement will be handled in PointerTracker
+
+                // Activation and ensure enough room for navigation.
+                val requiredSteps = 8
+
+                if (abs(steps) >= requiredSteps) {
+                    TouchpadHandler.setTouchpadModeActive(true)
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
     }
 
     override fun onEndSpaceSwipe() {
@@ -253,6 +263,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onMoveDeletePointer(steps: Int) {
+        if (latinIME.isInternalInputPanelShowing) return
         inputLogic.finishInput()
         val end = connection.expectedSelectionEnd
         val actualSteps = actualSteps(steps)
@@ -263,12 +274,19 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     private fun actualSteps(steps: Int): Int {
+        val isSwipeWords = settings.current.mDeleteSwipe == 2
+        val multiplier = if (isSwipeWords) 50 else 4 // arbitrary but hopefully high enough numbers
         val text = if (steps > 0) connection.getSelectedText(0) ?: return steps
-        else connection.getTextBeforeCursor(-steps * 4, 0) ?: return steps
-        return moveStepsToCharCount(text, steps)
+        else connection.getTextBeforeCursor(-steps * multiplier, 0) ?: return steps
+
+        // iterator could be customizable, but should be used consistently if reasonably possible
+        val iterator = if (isSwipeWords) WordBreakIterator.getForSpacingAndPunctuations(settings.current.mSpacingAndPunctuations)
+        else CompatBreakIterator.graphemeInstance
+        return stepsToCharCount(text, steps, iterator)
     }
 
     override fun onUpWithDeletePointerActive() {
+        if (latinIME.isInternalInputPanelShowing) return
         if (!connection.hasSelection()) return
         inputLogic.finishInput()
         onCodeInput(KeyCode.DELETE, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
@@ -327,7 +345,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         val moveSteps: Int
         if (steps < 0) {
             val text = connection.getTextBeforeCursor(-steps * 4, 0) ?: return false
-            moveSteps = moveStepsToCharCount(text, steps)
+            moveSteps = stepsToCharCount(text, steps, CompatBreakIterator.graphemeInstance)
             if (moveSteps == 0) {
                 // some apps don't return any text via input connection, and the cursor can't be moved
                 // we fall back to virtually pressing the left/right key one or more times instead
@@ -343,7 +361,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             gestureMoveBackHaptics()
         } else {
             val text = connection.getTextAfterCursor(steps * 4, 0) ?: return false
-            moveSteps = moveStepsToCharCount(text, steps)
+            moveSteps = stepsToCharCount(text, steps, CompatBreakIterator.graphemeInstance)
             if (moveSteps == 0) {
                 // some apps don't return any text via input connection, and the cursor can't be moved
                 // we fall back to virtually pressing the left/right key one or more times instead
@@ -380,7 +398,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         inputLogic.finishInput()
         val newPosition = connection.expectedSelectionStart + moveSteps
         connection.setSelection(newPosition, newPosition)
-        inputLogic.restartSuggestionsOnWordTouchedByCursor(settings.current, keyboardSwitcher.currentKeyboardScript)
+        inputLogic.restartSuggestionsOnWordTouchedByCursor(settings.current)
         return true
     }
 

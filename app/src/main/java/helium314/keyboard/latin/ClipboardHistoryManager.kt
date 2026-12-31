@@ -81,6 +81,8 @@ class ClipboardHistoryManager(
         if (description.hasMimeType("text/*")) {
             val content = clipItem.coerceToText(latinIME)
             if (TextUtils.isEmpty(content)) return
+            if (ClipboardManagerCompat.getClipSensitivity(description) == true ||
+                helium314.keyboard.latin.ai.SensitiveInputPolicy.sensitiveText(content)) return
             clipboardDao?.addClip(timeStamp, false, content.toString())
         } else if (maySaveFromUri(clipItem.uri, latinIME)) {
             clipboardDao?.addClipUri(timeStamp, false, clipItem.uri, description, latinIME)
@@ -236,8 +238,12 @@ class ClipboardHistoryManager(
 
         val closeButton = binding.clipboardSuggestionClose
         closeButton.setImageDrawable(KeyboardIconsSet.instance.getIconDrawable(ToolbarKey.CLOSE_HISTORY.name.lowercase()))
-        closeButton.layoutParams.width = textView.lineHeight // scale the icon to the text
-        closeButton.layoutParams.height = textView.lineHeight
+        // don't, because this makes the button harder to hit (but the size is nice)
+        // closeButton.layoutParams.width = textView.lineHeight // scale the icon to the text
+        // closeButton.layoutParams.height = textView.lineHeight
+        // just shrink the image a little, but don't change button size
+        closeButton.scaleX = 0.8f
+        closeButton.scaleY = 0.8f
         closeButton.setOnClickListener { removeClipboardSuggestion() }
 
         val colors = latinIME.mSettings.current.mColors

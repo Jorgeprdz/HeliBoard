@@ -8,7 +8,6 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,14 +15,18 @@ import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
 
+import androidx.core.graphics.ColorUtils;
+
 import helium314.keyboard.keyboard.KeyboardTheme;
+import helium314.keyboard.latin.common.ColorType;
+import helium314.keyboard.latin.common.Colors;
+import helium314.keyboard.latin.common.dynamic.MonetKeyboardColors;
 import helium314.keyboard.latin.settings.IosGlassPreferences;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.utils.KtxKt;
 
 /** Applies the iOS-inspired adaptive frosted surface used by the Jorgeprdz HeliBoard fork. */
 public final class IosGlassController {
-    private static final int PANEL_CORNER_RADIUS_DP = 18;
     private static final String PREF_VISUAL_PROFILE_V4 = "ios_glass_visual_profile_v4";
 
     private IosGlassController() {}
@@ -40,30 +43,28 @@ public final class IosGlassController {
         inputView.setBackgroundColor(Color.TRANSPARENT);
 
         final boolean dark = isNightMode(inputView.getResources().getConfiguration());
-        final GradientDrawable frost = new GradientDrawable();
-        frost.setShape(GradientDrawable.RECTANGLE);
-        // Restore the earlier, visibly translucent frost. The real blur comes from the window
-        // behind this surface; the tint only keeps keys readable.
-        final SharedPreferences glassPrefs = KtxKt.prefs(inputView.getContext());
-        final int surfaceAlpha = IosGlassPreferences.resolveSurfaceAlpha(glassPrefs);
-        final int gradient = IosGlassPreferences.getGradientIntensity(glassPrefs);
-        final int base = dark ? Color.rgb(31, 31, 33) : Color.rgb(242, 242, 247);
-        final int end = dark
-                ? Color.rgb(Math.max(0, 31 - gradient / 4), Math.max(0, 31 - gradient / 4), Math.max(0, 33 - gradient / 4))
-                : Color.rgb(Math.min(255, 242 + gradient / 4), Math.min(255, 242 + gradient / 4), Math.min(255, 247 + gradient / 8));
-        frost.setColors(new int[] {
-                Color.argb(surfaceAlpha, Color.red(base), Color.green(base), Color.blue(base)),
-                Color.argb(surfaceAlpha, Color.red(end), Color.green(end), Color.blue(end))
-        });
-
-        final float radius = dp(inputView, PANEL_CORNER_RADIUS_DP);
-        frost.setCornerRadii(new float[] {
-                radius, radius,
-                radius, radius,
-                radius, radius,
-                radius, radius
-        });
-        keyboardPanel.setBackground(frost);
+        final Colors colors = Settings.getValues().mColors;
+        final boolean appPalette = colors instanceof MonetKeyboardColors
+                && ((MonetKeyboardColors) colors).isByAppPaletteBound();
+        final int base = appPalette ? colors.get(ColorType.MAIN_BACKGROUND)
+                : dark ? Color.rgb(31, 31, 33) : Color.rgb(242, 242, 247);
+        // Only the backing surface is translucent. Keycaps and legends stay opaque.
+        final SharedPreferences prefs = KtxKt.prefs(inputView.getContext());
+        final int alpha = IosGlassPreferences.panelAlpha(prefs.getInt(
+                IosGlassPreferences.PREF_TRANSPARENCY, IosGlassPreferences.DEFAULT_TRANSPARENCY));
+        final float strength = Math.min(100, Math.max(0, prefs.getInt(
+                IosGlassPreferences.PREF_GRADIENT, IosGlassPreferences.DEFAULT_GRADIENT))) / 100f;
+        final int accent = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
+        final int middle = ColorUtils.blendARGB(base, accent, dark ? .04f : .31f);
+        final int tint = ColorUtils.blendARGB(middle, accent, strength * (dark ? .19f : .52f));
+        final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f * strength);
+        boolean blurAvailable = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && IosGlassPreferences.resolveBlurRadiusDp(prefs) > 0) {
+            WindowManager manager = inputView.getContext().getSystemService(WindowManager.class);
+            blurAvailable = manager != null && manager.isCrossWindowBlurEnabled();
+        }
+        keyboardPanel.setBackground(new GlassPanelDrawable(inputView.getResources().getDisplayMetrics().density,
+                tint, middle, edge, alpha, dark, blurAvailable));
         // Same principle used by modern BlurView integrations: clip the rendered surface to the
         // rounded background so neither children nor blur/tint spill into the transparent corners.
         keyboardPanel.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
@@ -129,11 +130,12 @@ public final class IosGlassController {
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private static float dp(final View view, final int value) {
+    private static float dp(final View view, final float value) {
         return value * view.getResources().getDisplayMetrics().density;
     }
 
     private static void applyCrossWindowBlur(final View inputView) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
         try {
             final View root = inputView.getRootView();
             final ViewGroup.LayoutParams rawParams = root.getLayoutParams();

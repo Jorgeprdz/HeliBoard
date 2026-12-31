@@ -55,7 +55,14 @@ import kotlin.test.assertEquals
     ShadowFacilitator2::class,
 ])
 class InputLogicTest {
-    private val latinIME = Robolectric.setupService(LatinIME::class.java)
+    private val latinIME = run {
+        if (org.robolectric.RuntimeEnvironment.getApiLevel() < 33) {
+            val app = org.robolectric.RuntimeEnvironment.getApplication()
+            org.robolectric.Shadows.shadowOf(app).grantPermissions(
+                "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
+        Robolectric.setupService(LatinIME::class.java)
+    }
     private val settingsValues get() = Settings.getValues()
     private val inputLogic get() = latinIME.mInputLogic
     private val connection: RichInputConnection get() = inputLogic.mConnection
@@ -79,6 +86,803 @@ class InputLogicTest {
     init {
         ShadowLog.setupLogging()
         ShadowLog.stream = System.out
+    }
+
+    // Exercise the real Hangul combiner without restoring removed production locales/layouts.
+    private fun koreanCombiningSubtype() =
+        helium314.keyboard.latin.utils.SubtypeUtilsAdditional.createAdditionalSubtype(
+            Locale.KOREAN,
+            "KeyboardLayoutSet=MAIN:qwerty,CombiningRules=hangul,SupportTouchPositionCorrection",
+            false, true
+        ).also {
+            // ShadowKeyboardSwitcher exposes this value to real word-range lookup.
+            currentScript = ScriptUtils.SCRIPT_HANGUL
+        }
+
+    private fun r22Enable(text: String) {
+        setText(text)
+        ShadowInputMethodService.editorPackage = "fixture.editor"
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit()
+            .putBoolean("enabled", true).putBoolean("local_context", true).commit()
+        // Transaction tests use deterministic work time; the explicit expiration
+        // regression installs an advancing clock and still covers the production deadline.
+        val assistant = helium314.keyboard.latin.ai.AiKeyboardAssistant(latinIME) { 0L }
+        LatinIME::class.java.getDeclaredField("mAiKeyboardAssistant").apply { isAccessible = true }.set(latinIME, assistant)
+    }
+
+    private fun r22Key(code: Int) {
+        latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(code))
+    }
+
+    private fun r23Assistant(): helium314.keyboard.latin.ai.AiKeyboardAssistant {
+        latinIME.onLocalWordBoundary()
+        val field = LatinIME::class.java.getDeclaredField("mAiKeyboardAssistant").apply { isAccessible = true }
+        return field.get(latinIME) as helium314.keyboard.latin.ai.AiKeyboardAssistant
+    }
+
+    @Test fun R26AutomaticSpellingEditNeedsNoSelectionAndBackspaceRestoresOriginal() {
+        r22Enable("quiero poryectos ")
+        val assistant = helium314.keyboard.latin.ai.AiKeyboardAssistant(latinIME)
+        LatinIME::class.java.getDeclaredField("mAiKeyboardAssistant").apply { isAccessible = true }.set(latinIME, assistant)
+        val capture = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible = true }
+        val snapshot = capture.invoke(assistant) as helium314.keyboard.latin.ai.EditorSnapshot
+        kotlin.test.assertFalse(snapshot.hasSelection())
+        val correction = helium314.keyboard.latin.ai.AutomaticCorrectionPolicy.choose(text,"quiero proyectos ",
+            helium314.keyboard.latin.ai.local.R241WritingTest.Vocabulary(), emptySet())
+        kotlin.test.assertNotNull(correction)
+        val apply = assistant.javaClass.getDeclaredMethod("applyBoundary", helium314.keyboard.latin.ai.EditorSnapshot::class.java,
+            String::class.java, helium314.keyboard.latin.ai.local.LocalContextReviewer.Correction::class.java).apply { isAccessible = true }
+        kotlin.test.assertTrue(apply.invoke(assistant,snapshot,text,correction) as Boolean)
+        assertEquals("quiero proyectos ",text)
+        checkConnectionConsistency()
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("quiero poryectos ",text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R26PanelTokenSurvivesMountResetAndRejectsEditorMutation() {
+        r22Enable("Antes ")
+        val assistant = helium314.keyboard.latin.ai.AiKeyboardAssistant(latinIME)
+        val method = assistant.javaClass.getDeclaredMethod("panelHost").apply { isAccessible = true }
+        val host = method.invoke(assistant) as helium314.keyboard.latin.ai.panels.PanelHost
+        val token = host.editorToken()
+        kotlin.test.assertNotNull(token)
+        assistant.onNewEditor()
+        kotlin.test.assertSame(token,host.editorToken())
+        setText("Otro ")
+        kotlin.test.assertNull(host.editorToken())
+        kotlin.test.assertFalse(host.commitText("traducción"))
+        assertEquals("Otro ",text)
+    }
+
+    @Test fun R27ExplicitVoiceBoundaryPreservesTypedDraft() {
+        r22Enable("")
+        input("hola")
+        assertEquals("hola", text)
+        kotlin.test.assertTrue(latinIME.hasAiComposition())
+        latinIME.finishCompositionForVoice()
+        assertEquals("hola", text)
+        kotlin.test.assertFalse(latinIME.hasAiComposition())
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [28])
+    @org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+    fun R28InternalSettingsFieldsArePrivateForAi() {
+        r22Enable("technical")
+        val assistant = r23Assistant()
+        val gate = assistant.javaClass.getDeclaredMethod("privateField").apply { isAccessible = true }
+        kotlin.test.assertFalse(gate.invoke(assistant) as Boolean)
+        ShadowInputMethodService.editorPackage = latinIME.packageName
+        kotlin.test.assertTrue(gate.invoke(assistant) as Boolean)
+        assertEquals("technical", text)
+    }
+
+    @Test fun R28SecondaryMenusUseOneUiWithoutMutatingKeyboardPalette() {
+        r22Enable("")
+        val field = settingsValues.javaClass.getField("mColors").apply { isAccessible = true }
+        val original = field.get(settingsValues)
+        val keyboardPalette = Mockito.mock(helium314.keyboard.latin.common.Colors::class.java)
+        field.set(settingsValues, keyboardPalette)
+        try {
+            val expected = helium314.keyboard.settings.OneUiMenuStyle.palette(latinIME)
+            val menu = helium314.keyboard.latin.ai.AiMenuTheme.resolveKeyboard(latinIME)
+            assertEquals(expected.surface, menu.surface)
+            assertEquals(expected.background, menu.background)
+            assertEquals(255, android.graphics.Color.alpha(menu.surface))
+            kotlin.test.assertSame(keyboardPalette, field.get(settingsValues))
+            Mockito.verifyNoInteractions(keyboardPalette)
+        } finally { field.set(settingsValues, original) }
+    }
+
+    private fun r242Pending(assistant: helium314.keyboard.latin.ai.AiKeyboardAssistant, original: String): Any {
+        val capture = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible = true }
+        val snapshot = capture.invoke(assistant) as helium314.keyboard.latin.ai.EditorSnapshot
+        val epoch = assistant.javaClass.getDeclaredField("continuousEpoch").apply { isAccessible = true }.getLong(assistant)
+        val anchor = helium314.keyboard.latin.ai.local.ContinuousReviewAnchor(
+            snapshot.editor, snapshot.packageName, snapshot.fieldId, epoch, snapshot.start - original.length, original)
+        val corrections = helium314.keyboard.latin.ai.local.LocalContextReviewer().review(
+            original, helium314.keyboard.latin.ai.local.R241WritingTest.Vocabulary(), emptySet()) { false }
+        kotlin.test.assertTrue(corrections.isNotEmpty())
+        val type = assistant.javaClass.declaredClasses.single { it.simpleName == "PendingReview" }
+        return type.declaredConstructors.single().apply { isAccessible = true }.newInstance(anchor, corrections)
+    }
+    private fun r242Deliver(assistant: helium314.keyboard.latin.ai.AiKeyboardAssistant, pending: Any) {
+        val field = assistant.javaClass.getDeclaredField("pendingReviews").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val queue = field.get(assistant) as java.util.ArrayDeque<Any>
+        queue.add(pending)
+        assistant.javaClass.getDeclaredMethod("applyPendingReview").apply { isAccessible = true }.invoke(assistant)
+    }
+
+    @Test fun R242ResultSurvivesRapidAppendAndWaitsForSafeBoundaryWithAtomicUndo() {
+        r22Enable("nicuidando ")
+        val assistant = r23Assistant()
+        val pending = r242Pending(assistant, text)
+        r22Key('x'.code)
+        assertEquals("nicuidando x", text)
+        val compositionBefore = composingText
+        r242Deliver(assistant, pending)
+        assertEquals("nicuidando x", text)
+        assertEquals(compositionBefore, composingText)
+        r22Key(' '.code)
+        assertEquals("ni cuidando x ", text)
+        assertEquals(text.length, cursor)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("nicuidando x ", text)
+        latinIME.onLocalWordBoundary()
+        assertEquals("nicuidando x ", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R242ObsoleteFragmentAndEditorGenerationCannotApplyBackgroundResult() {
+        r22Enable("nincuidando ")
+        val assistant = r23Assistant()
+        val pending = r242Pending(assistant, text)
+        r22Key('x'.code)
+        ShadowInputMethodService.text = "nincuidandX x"
+        r242Deliver(assistant, pending)
+        r22Key(' '.code)
+        assertEquals("nincuidandX x ", text)
+        r22Enable("nincuidando ")
+        val old = r242Pending(assistant, text)
+        assistant.onNewEditor()
+        r242Deliver(assistant, old)
+        assertEquals("nincuidando ", text)
+    }
+
+    @Test fun R242BusyReviewCoalescesLatestCompletedWordsInsteadOfDroppingThem() {
+        r22Enable("hola ")
+        val assistant = r23Assistant()
+        val busy = assistant.javaClass.getDeclaredField("continuousRunning").apply { isAccessible = true }
+        busy.setBoolean(assistant, true) // Hold the producer; no simulated model output.
+        "nicuidando ".forEach { r22Key(it.code) }
+        val latestField = assistant.javaClass.getDeclaredField("latestReview").apply { isAccessible = true }
+        val latest = latestField.get(assistant)
+        kotlin.test.assertNotNull(latest)
+        val context = latest.javaClass.getDeclaredField("context").apply { isAccessible = true }.get(latest) as String
+        assertEquals("hola nicuidando ", context)
+        busy.setBoolean(assistant, false)
+        // The integration part consumes the real reviewer result for the coalesced context.
+        r242Deliver(assistant, r242Pending(assistant, context))
+        assertEquals("hola ni cuidando ", text)
+        assertEquals(text.length, cursor)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R242SendingInvalidatesPendingReviewAndCannotEditSentText() {
+        r22Enable("nincuidando ")
+        val assistant = r23Assistant()
+        val pending = r242Pending(assistant, text)
+        assistant.onInputSubmitted()
+        r242Deliver(assistant, pending)
+        assertEquals("nincuidando ", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R242FastProtectedInputRemainsExactWithoutModelOrNetwork() {
+        val original = "No quiero 3, quiero 2. Revisa los PRs de Archium. DW."
+        r22Enable("")
+        original.forEach { r22Key(it.code) }
+        assertEquals(original, text)
+        assertEquals(text.length, cursor)
+        checkConnectionConsistency()
+    }
+
+    private fun r241Observe(word: String, valid: Boolean = true, candidates: List<String> = emptyList()) {
+        val field = r23Assistant().javaClass.getDeclaredField("lexicon").apply { isAccessible = true }
+        val observed = field.get(r23Assistant()) as helium314.keyboard.latin.ai.local.ObservedLexicon
+        observed.record(word, valid, candidates, true)
+        val positions = mutableMapOf<Char, DoubleArray>()
+        listOf("qwertyuiop", "asdfghjklñ", "zxcvbnm").forEachIndexed { y, row ->
+            row.forEachIndexed { x, key -> positions[key] = doubleArrayOf(x * 10.0 + y * 2.5, y * 10.0, 10.0, 10.0) }
+        }
+        observed.keyboard(positions)
+    }
+
+
+    @Test fun R24DictionaryReadinessRejectsMissingAndPartialDictionaries() {
+        r22Enable("voy haber si puedo")
+        // This test asserts dictionary readiness, not whether this CI worker was preempted
+        // within the real 8ms work budget. Budget expiration has its own regression below.
+        val assistant = helium314.keyboard.latin.ai.AiKeyboardAssistant(latinIME) { 0L }
+        LatinIME::class.java.getDeclaredField("mAiKeyboardAssistant").apply { isAccessible = true }.set(latinIME,assistant)
+        ShadowFacilitator2.initializedMain = false
+        ShadowFacilitator2.uninitializedMain = false
+        r22Key(' '.code)
+        assertEquals("voy haber si puedo ", text)
+
+        r22Enable("voy haber si puedo")
+        ShadowFacilitator2.initializedMain = true
+        ShadowFacilitator2.uninitializedMain = true
+        r22Key(' '.code)
+        assertEquals("voy haber si puedo ", text)
+
+        r22Enable("voy haber si puedo")
+        ShadowFacilitator2.initializedMain = true
+        ShadowFacilitator2.uninitializedMain = false
+        r22Key(' '.code)
+        assertEquals("voy a ver si puedo ", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R26ExpiredLocalReviewBudgetConservesTextInsteadOfBlockingTyping() {
+        r22Enable("voy haber si puedo")
+        var elapsed = 0L
+        val assistant = helium314.keyboard.latin.ai.AiKeyboardAssistant(latinIME) { elapsed += 9_000_000L; elapsed }
+        LatinIME::class.java.getDeclaredField("mAiKeyboardAssistant").apply { isAccessible = true }.set(latinIME,assistant)
+        r22Key(' '.code)
+        assertEquals("voy haber si puedo ",text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R241SegmentationUsesAtomicUndoAndPersistentPairVeto() {
+        r22Enable("🙂 nincuidando")
+        // Verify the edit/undo/veto transaction independently of CI worker scheduling.
+        // R26ExpiredLocalReviewBudgetConservesTextInsteadOfBlockingTyping covers expiry.
+        val assistant = helium314.keyboard.latin.ai.AiKeyboardAssistant(latinIME) { 0L }
+        LatinIME::class.java.getDeclaredField("mAiKeyboardAssistant").apply { isAccessible = true }.set(latinIME,assistant)
+        r241Observe("ni")
+        r241Observe("cuidando")
+        r241Observe("nincuidando", false)
+        r22Key(' '.code)
+        assertEquals("🙂 ni cuidando ", text)
+        assertEquals(text.length, cursor)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("🙂 nincuidando ", text)
+        latinIME.onLocalWordBoundary()
+        assertEquals("🙂 nincuidando ", text)
+        kotlin.test.assertTrue(helium314.keyboard.latin.ai.AiSettingsActivity.rejectedCorrections(latinIME)
+            .contains("nincuidando→ni cuidando"))
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("🙂 nincuidando", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R241FollowingWordDisambiguatesInitialTypoWithoutChangingAcronyms() {
+        r22Enable("Edta es")
+        r241Observe("edta", false, listOf("esta"))
+        r241Observe("esta")
+        r22Key(' '.code)
+        assertEquals("Esta es ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("Edta es ", text)
+        checkConnectionConsistency()
+        r22Enable("DW")
+        r241Observe("dw", false, listOf("de"))
+        r241Observe("de")
+        r22Key(' '.code)
+        assertEquals("DW ", text)
+    }
+
+    @Test fun R241ProtectedFieldsAndTermuxNeverApplyGrammar() {
+        for (type in listOf(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)) {
+            r22Enable("la la gramática")
+            setInputType(type)
+            ShadowInputMethodService.editorPackage = "fixture.editor"
+            r241Observe("la"); r241Observe("gramática")
+            r22Key(' '.code)
+            assertEquals("la la gramática ", text)
+        }
+        r22Enable("la la gramática")
+        ShadowInputMethodService.editorPackage = "com.termux"
+        r241Observe("la"); r241Observe("gramática")
+        r22Key(' '.code)
+        assertEquals("la la gramática ", text)
+    }
+
+    @Test fun R241ContextSuggestionOneTapAndStaleTapCannotInsertLabel() {
+        r22Enable("Slll estoy ")
+        val assistant = r23Assistant()
+        val capture = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible = true }
+        val correction = helium314.keyboard.latin.ai.local.LocalContextReviewer.Correction(
+            0, 4, "Slll", "Solo", "test-explicit-choice", .7, false)
+        val ctor = helium314.keyboard.latin.ai.AiKeyboardAssistant.ContextSuggestion::class.java.declaredConstructors.single()
+            .apply { isAccessible = true }
+        val suggestion = ctor.newInstance(assistant, capture.invoke(assistant), text, correction) as SuggestedWordInfo
+        latinIME.pickSuggestionManually(suggestion)
+        assertEquals("Solo estoy ", text)
+        checkConnectionConsistency()
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("Slll estoy ", text)
+        assistant.onUserInput()
+        latinIME.pickSuggestionManually(suggestion)
+        assertEquals("Slll estoy ", text)
+    }
+
+    @Test fun R241MovedCursorRejectsPendingContextCorrection() {
+        r22Enable("Slll estoy después")
+        val assistant = r23Assistant()
+        val capture = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible = true }
+        val correction = helium314.keyboard.latin.ai.local.LocalContextReviewer.Correction(
+            0, 4, "Slll", "Solo", "test-explicit-choice", .7, false)
+        val ctor = helium314.keyboard.latin.ai.AiKeyboardAssistant.ContextSuggestion::class.java.declaredConstructors.single()
+            .apply { isAccessible = true }
+        val candidate = ctor.newInstance(assistant, capture.invoke(assistant), text, correction) as SuggestedWordInfo
+        setCursorPosition(4)
+        latinIME.pickSuggestionManually(candidate)
+        assertEquals("Slll estoy después", text)
+        assertEquals(4, cursor)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R25AmbiguousContextNeverAutoCommitsAndBackspaceStillEditsNormally() {
+        for (source in listOf("Hola esto y escribiendo rápido",
+                "Juan salto por la ventana", "Seguimos naciendo pruebas",
+                "Aun tienensentido")) {
+            r22Enable(source)
+            r22Key(' '.code)
+            assertEquals("$source ", text)
+            functionalKeyPress(KeyCode.DELETE)
+            assertEquals(source, text)
+            checkConnectionConsistency()
+        }
+    }
+
+    @Test fun R243ObservedNativeSuggestionsFeedHybridWithoutChangingEditor() {
+        r22Enable("tecmaod")
+        r22NativeCandidates("tecmaod", false, listOf("teclado"))
+        val assistantField = LatinIME::class.java.getDeclaredField("mAiKeyboardAssistant").apply { isAccessible = true }
+        val assistant = assistantField.get(latinIME) as helium314.keyboard.latin.ai.AiKeyboardAssistant
+        val lexiconField = assistant.javaClass.getDeclaredField("lexicon").apply { isAccessible = true }
+        val observed = lexiconField.get(assistant) as helium314.keyboard.latin.ai.local.ObservedLexicon
+        kotlin.test.assertTrue(observed.nativeValidVocabulary().contains("teclado"))
+        kotlin.test.assertTrue(observed.snapshot().candidates("tecmaod").contains("teclado"))
+        assertEquals("tecmaod", text) // No new automatic edits from hybrid.
+        checkConnectionConsistency()
+    }
+
+    @Test fun R24MotorCorrectionAndUndoReuseNativeTransaction() {
+        r22Enable("poryectos")
+        r22NativeCandidates("poryectos", false, listOf("proyectos"))
+        r22Key(' '.code)
+        assertEquals("proyectos ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("poryectos ", text)
+        latinIME.onLocalWordBoundary()
+        assertEquals("poryectos ", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R24ProtectedVocabularyIsNotAutocorrected() {
+        r22Enable("poryectos")
+        val learning = helium314.keyboard.latin.ai.local.PersonalTypingStore.get(latinIME)
+        learning.erase()
+        kotlin.test.assertTrue(learning.keepWord("poryectos", "en-US"))
+        r22NativeCandidates("poryectos", false, listOf("proyectos"))
+        r22Key(' '.code)
+        assertEquals("poryectos ", text)
+        checkConnectionConsistency()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [28])
+    @org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+    fun R29ShortNativeCorrectionsNeverChangeMeaningAutomatically() {
+        for ((source, candidate) in listOf("no" to "ni", "No" to "Ni", "me" to "le", "ME" to "LE")) {
+            r22Enable("")
+            setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+            latinIME.getSharedPreferences("keyboard_ai_private", 0).edit().putBoolean("intelligent_typing", false).commit()
+            input(source)
+            val typed = SuggestedWordInfo(source, "", 0, SuggestedWordInfo.KIND_TYPED, null, -1, -1)
+            val alternative = SuggestedWordInfo(candidate, "", 100, SuggestedWordInfo.KIND_CORRECTION, null, -1, -1)
+            inputLogic.setSuggestedWords(SuggestedWords(arrayListOf(typed, alternative), null, typed,
+                false, true, false, SuggestedWords.INPUT_STYLE_TYPING, 0))
+            kotlin.test.assertFalse(inputLogic.mSuggestedWords.mWillAutoCorrect)
+            assertEquals(candidate, inputLogic.mSuggestedWords.getWord(1))
+            input(' ')
+            assertEquals(source + " ", text)
+            checkConnectionConsistency()
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [28])
+    @org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+    fun R29ShortAlternativesManualChoiceAndExplicitShortcutRemainAvailable() {
+        r22Enable("")
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        input("me")
+        val typed = SuggestedWordInfo("me", "", 0, SuggestedWordInfo.KIND_TYPED, null, -1, -1)
+        val alternative = SuggestedWordInfo("le", "", 100, SuggestedWordInfo.KIND_CORRECTION, null, -1, -1)
+        inputLogic.setSuggestedWords(SuggestedWords(arrayListOf(typed, alternative), null, typed,
+            false, true, false, SuggestedWords.INPUT_STYLE_TYPING, 0))
+        pickSuggestion("le")
+        input(' ')
+        assertEquals("le ", text)
+        r22Enable("")
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        input("me")
+        val shortcut = SuggestedWordInfo("mensaje", "", 100, SuggestedWordInfo.KIND_SHORTCUT, null, -1, -1)
+        inputLogic.setSuggestedWords(SuggestedWords(arrayListOf(typed, shortcut), null, typed,
+            false, true, false, SuggestedWords.INPUT_STYLE_TYPING, 0))
+        kotlin.test.assertTrue(inputLogic.mSuggestedWords.mWillAutoCorrect)
+        input(' ')
+        assertEquals("mensaje ", text)
+        r22Enable("")
+        input("i")
+        getAutocorrectedWithSpaceAfter("I", "i")
+        assertEquals("I ", text)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [28])
+    @org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+    fun R29NeighborAccentAndBoundaryUseAtomicUndoAndPairVeto() {
+        for ((source, expected) in listOf("tambien" to "también", "detecxiomnde" to "detección de")) {
+            r22Enable(source)
+            r241Observe(source, false)
+            r241Observe("detecxiom", false)
+            for (word in listOf("también", "detección", "de")) r241Observe(word)
+            val assistant = r23Assistant()
+            val field = assistant.javaClass.getDeclaredField("lexicon").apply { isAccessible = true }
+            val observed = field.get(assistant) as helium314.keyboard.latin.ai.local.ObservedLexicon
+            val positions = mutableMapOf<Char, DoubleArray>()
+            listOf("qwertyuiop", "asdfghjklñ", "zxcvbnm").forEachIndexed { y, row ->
+                row.forEachIndexed { x, key -> positions[key] = doubleArrayOf(x * 10.0 + y * 2.5, y * 10.0, 10.0, 10.0) }
+            }
+            positions[' '] = doubleArrayOf(40.0, 30.0, 50.0, 10.0)
+            observed.keyboard(positions)
+            r22Key(' '.code)
+            assertEquals(expected + " ", text)
+            assertEquals(text.length, cursor)
+            functionalKeyPress(KeyCode.DELETE)
+            assertEquals(source + " ", text)
+            latinIME.onLocalWordBoundary()
+            assertEquals(source + " ", text)
+            checkConnectionConsistency()
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [28])
+    @org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+    fun R29HistorySuggestionsDoNotWhitelistMisspellingsForWorker() {
+        r22Enable("yo tambien ")
+        val assistant = r23Assistant()
+        val history = Mockito.mock(helium314.keyboard.latin.dictionary.Dictionary::class.java,
+            Mockito.withSettings().useConstructor("history", Locale("es"))
+                .defaultAnswer(Mockito.CALLS_REAL_METHODS))
+        val typed = SuggestedWordInfo("tambien", "", 0, SuggestedWordInfo.KIND_TYPED, history, -1, -1)
+        val remembered = SuggestedWordInfo("detecxiomnde", "", 100, SuggestedWordInfo.KIND_CORRECTION, history, -1, -1)
+        // Native UI validity also means "do not autocorrect" or a history match; it is
+        // not evidence that any configured spelling dictionary contains this word.
+        assistant.onPredictions(SuggestedWords(arrayListOf(typed, remembered), null, typed,
+            true, false, false, SuggestedWords.INPUT_STYLE_TYPING, 0), null)
+        val field = assistant.javaClass.getDeclaredField("lexicon").apply { isAccessible = true }
+        val observed = field.get(assistant) as helium314.keyboard.latin.ai.local.ObservedLexicon
+        val dictionary = helium314.keyboard.latin.ai.local.BoundedDictionaryLexicon(observed.snapshot(),
+            { word -> word in setOf("yo", "también", "detección", "de") }, { false })
+        kotlin.test.assertFalse(dictionary.valid("tambien"))
+        kotlin.test.assertFalse(dictionary.valid("detecxiomnde"))
+        val corrections = helium314.keyboard.latin.ai.local.LocalContextReviewer().review("yo tambien ",
+            dictionary, emptySet(), { false })
+        kotlin.test.assertTrue(corrections.any { it.replacement == "también" && it.automaticAllowed })
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [28])
+    @org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+    fun R29MainDictionaryScenariosAlsoWorkAtApi28() {
+        // Reuse the existing API36 scenarios at the supported ARM host API too.
+        R243ObservedNativeSuggestionsFeedHybridWithoutChangingEditor()
+        reset()
+        R24MotorCorrectionAndUndoReuseNativeTransaction()
+        reset()
+        r22NativeCandidateObservationsDriveActualImeSpellingEdit()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [28])
+    @org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
+    fun R30CanonicalAccentUsesShippedAssetAndNativeAtomicUndoWithVeto() {
+        r22Enable("yo tambien ")
+        val assistant = r23Assistant()
+        val index = latinIME.assets.open("spanish-accents.tsv").reader(Charsets.UTF_8).use {
+            helium314.keyboard.latin.ai.local.SpanishAccentIndex.read(it)
+        }
+        val dictionary = helium314.keyboard.latin.ai.local.BoundedDictionaryLexicon(
+            helium314.keyboard.latin.ai.local.R29NeighborCorrectionTest.Lex(), { true }, { false }, { index.get(it) })
+        val correction = helium314.keyboard.latin.ai.local.LocalContextReviewer().review(text,dictionary,emptySet(),{false}).single()
+        assertEquals("canonical-spanish-acute",correction.reason)
+        val snapshot = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible=true }.invoke(assistant)
+        val apply = assistant.javaClass.getDeclaredMethod("applyBoundary",helium314.keyboard.latin.ai.EditorSnapshot::class.java,
+            String::class.java,helium314.keyboard.latin.ai.local.LocalContextReviewer.Correction::class.java).apply { isAccessible=true }
+        kotlin.test.assertTrue(apply.invoke(assistant,snapshot,text,correction) as Boolean)
+        assertEquals("yo también ",text)
+        checkConnectionConsistency()
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("yo tambien ",text)
+        val veto = helium314.keyboard.latin.ai.AiSettingsActivity.rejectedCorrections(latinIME)
+        kotlin.test.assertTrue(veto.contains("tambien→también"))
+        kotlin.test.assertTrue(helium314.keyboard.latin.ai.local.LocalContextReviewer().review(text,dictionary,veto,{false}).isEmpty())
+        checkConnectionConsistency()
+    }
+
+    @Test fun R24NativeRejectionVetoesFutureAutomaticCandidate() {
+        r22Enable("poryectos")
+        val assistant = r23Assistant()
+        val model = helium314.keyboard.latin.ai.local.PersonalTypingStore.get(latinIME)
+        model.erase()
+        assistant.onNativeCorrectionReverted("poryectos", "proyectos")
+        val typed = SuggestedWordInfo("poryectos", "", 0, SuggestedWordInfo.KIND_TYPED, null, -1, -1)
+        val corrected = SuggestedWordInfo("proyectos", "", 100, SuggestedWordInfo.KIND_CORRECTION, null, -1, -1)
+        val words = SuggestedWords(arrayListOf(typed, corrected), null, typed, false, true, false, SuggestedWords.INPUT_STYLE_TYPING, 0)
+        val guarded = assistant.protectNativeSuggestions(words)
+        kotlin.test.assertFalse(guarded.mWillAutoCorrect)
+        assertEquals("poryectos", guarded.mTypedWordInfo!!.mWord)
+        kotlin.test.assertTrue(helium314.keyboard.latin.ai.AiSettingsActivity.rejectedCorrections(latinIME).contains("poryectos→proyectos"))
+        assertEquals("poryectos", text)
+    }
+
+    @Test fun R24ProtectedEditorCannotLearnStyleOrReorderPredictions() {
+        r22Enable("Oye, además.")
+        val assistant = r23Assistant()
+        val model = helium314.keyboard.latin.ai.local.PersonalTypingStore.get(latinIME)
+        model.erase()
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit().putBoolean("personal_style_consent", true).commit()
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val infos = arrayListOf(SuggestedWordInfo("asimismo", "", 100, SuggestedWordInfo.KIND_PREDICTION, null, -1, -1),
+            SuggestedWordInfo("hey", "", 90, SuggestedWordInfo.KIND_PREDICTION, null, -1, -1))
+        val words = SuggestedWords(infos, null, null, false, false, false, SuggestedWords.INPUT_STYLE_PREDICTION, 0)
+        kotlin.test.assertSame(words, assistant.rankStylePredictions(words))
+        assistant.onWordBoundary()
+        kotlin.test.assertTrue(model.styleSnapshot().isEmpty())
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit().putBoolean("personal_style_consent", false).commit()
+    }
+
+    @Test fun R24StyleLearnsCompleteEllipsisOnceWithoutTreatingLetterNAsSeparator() {
+        r22Enable("Oye, además quería mencionar una reunión...")
+        val assistant = r23Assistant()
+        val model = helium314.keyboard.latin.ai.local.PersonalTypingStore.get(latinIME)
+        model.erase()
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit().putBoolean("personal_style_consent", true).commit()
+        try {
+            assistant.onWordBoundary()
+            assistant.onWordBoundary()
+            val profile = model.styleSnapshot()
+            assertEquals(1L, profile["opening.casual"])
+            assertEquals(1L, profile["connector.además"])
+            assertEquals(1L, profile["ending.ellipsis"])
+            kotlin.test.assertFalse(profile.toString().contains("reunión"))
+            assertEquals("Oye, además quería mencionar una reunión...", text)
+            model.eraseStyle()
+            kotlin.test.assertTrue(model.styleSnapshot().isEmpty())
+        } finally {
+            latinIME.getSharedPreferences("keyboard_ai_private", 0).edit().putBoolean("personal_style_consent", false).commit()
+        }
+    }
+
+    @Test fun R24StyleOptOutPreservesOriginalSuggestionsAndOptInUsesSameStrip() {
+        r22Enable("Oye ")
+        val assistant = r23Assistant()
+        val infos = arrayListOf(
+            SuggestedWordInfo("asimismo", "", 100, SuggestedWordInfo.KIND_PREDICTION, null, -1, -1),
+            SuggestedWordInfo("hey", "", 90, SuggestedWordInfo.KIND_PREDICTION, null, -1, -1))
+        val words = SuggestedWords(infos, null, null, false, false, false, SuggestedWords.INPUT_STYLE_PREDICTION, 0)
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit()
+            .putBoolean("personal_style_consent", false).commit()
+        kotlin.test.assertSame(words, assistant.rankStylePredictions(words))
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit()
+            .putBoolean("personal_style_consent", true).putString("style_tone", "casual").commit()
+        val ranked = assistant.rankStylePredictions(words)
+        assertEquals("hey", ranked.getWord(0))
+        kotlin.test.assertFalse(ranked.mWillAutoCorrect)
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit().putBoolean("personal_style_consent", false).commit()
+    }
+
+    @Test fun R23PersonalBoundaryAndSingleBackspaceUseRealIme() {
+        r22Enable("teh ")
+        val assistant = r23Assistant()
+        val learning = helium314.keyboard.latin.ai.local.PersonalTypingStore.get(latinIME)
+        learning.erase()
+        repeat(5) { learning.accept("teh", "the", "en-US") }
+        val field = assistant.javaClass.getDeclaredField("lexicon").apply { isAccessible = true }
+        val observed = field.get(assistant) as helium314.keyboard.latin.ai.local.ObservedLexicon
+        observed.record("teh", false, listOf("the"), true)
+        assistant.onWordBoundary()
+        assertEquals("the ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("teh ", text)
+        kotlin.test.assertNull(learning.automatic("teh", "en-US", false))
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("teh", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R23GeminiApplyUsesSameBackspaceTransactionWithoutExtraReviewActions() {
+        r22Enable("Antes hola después")
+        setCursorPosition(6, 10)
+        val assistant = r23Assistant()
+        val capture = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible = true }
+        val snapshot = capture.invoke(assistant) as helium314.keyboard.latin.ai.EditorSnapshot
+        val field = assistant.javaClass.getDeclaredField("review").apply { isAccessible = true }
+        val review = field.get(assistant) as helium314.keyboard.latin.ai.AiResultReview
+        review.offer(snapshot, "Hola", true)
+        kotlin.test.assertTrue(review.reviewed(snapshot))
+        assistant.onAction("Usar", null)
+        assertEquals("Antes Hola después", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("Antes hola después", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R23DictationTransactionAndImmediateBackspaceRestoreWholeInsertion() {
+        r22Enable("Antes ")
+        val assistant = r23Assistant()
+        val capture = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible = true }
+        val finish = assistant.javaClass.getDeclaredMethod("finishAutomatic",
+            helium314.keyboard.latin.ai.EditorSnapshot::class.java, String::class.java).apply { isAccessible = true }
+        finish.invoke(assistant, capture.invoke(assistant), "dictado completo")
+        assertEquals("Antes dictado completo", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("Antes ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("Antes", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R23DictationCannotApplyAfterEditorGenerationChanges() {
+        r22Enable("Antes ")
+        val assistant = r23Assistant()
+        val capture = assistant.javaClass.getDeclaredMethod("capture").apply { isAccessible = true }
+        val snapshot = capture.invoke(assistant)
+        assistant.onNewEditor()
+        val finish = assistant.javaClass.getDeclaredMethod("finishAutomatic",
+            helium314.keyboard.latin.ai.EditorSnapshot::class.java, String::class.java).apply { isAccessible = true }
+        finish.invoke(assistant, snapshot, "obsoleto")
+        assertEquals("Antes ", text)
+    }
+
+    @Test fun r22ContextEditsThroughRealImeAndBackspaceOnce() {
+        r22Enable("voy haber si puedo")
+        r22Key(' '.code)
+        assertEquals("voy a ver si puedo ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("voy haber si puedo ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("voy haber si puedo", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun r22PunctuationAndUtf16Offsets() {
+        r22Enable("🙂 voy haber si puedo")
+        r22Key('.'.code)
+        assertEquals("🙂 voy a ver si puedo.", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun r22EnterCompletesLastWordBeforeKeyboardAction() {
+        r22Enable("voy haber si puedo")
+        ShadowInputMethodService.editorOptions = EditorInfo.IME_ACTION_SEND
+        r22Key(Constants.CODE_ENTER)
+        assertEquals("voy a ver si puedo", text)
+        assertEquals(listOf(EditorInfo.IME_ACTION_SEND to "voy a ver si puedo"), ShadowInputMethodService.editorActions)
+        checkConnectionConsistency()
+    }
+
+    @Test fun r22MultilineEnterCorrectsBeforeNewline() {
+        r22Enable("voy haber si puedo")
+        ShadowInputMethodService.editorOptions = EditorInfo.IME_ACTION_NONE
+        r22Key(Constants.CODE_ENTER)
+        assertEquals("voy a ver si puedo\n", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun r22ExternalMutationAtSameCursorCannotUndoOldContext() {
+        r22Enable("voy haber si puedo")
+        r22Key(' '.code)
+        assertEquals("voy a ver si puedo ", text)
+        ShadowInputMethodService.text = "hoy a ver si puedo "
+        assertEquals(false, latinIME.undoLocalCorrectionOnBackspace())
+        assertEquals("hoy a ver si puedo ", text)
+    }
+
+    @Test fun r22CompositionChangeAtSameCursorInvalidatesUndo() {
+        r22Enable("voy haber si puedo")
+        r22Key(' '.code)
+        val pos = cursor
+        latinIME.onUpdateSelection(pos, pos, pos, pos, 0, pos)
+        assertEquals(false, latinIME.undoLocalCorrectionOnBackspace())
+        assertEquals("voy a ver si puedo ", text)
+    }
+
+    private fun r22NativeCandidates(typed: String, valid: Boolean, candidates: List<String>) {
+        val source = Mockito.mock(helium314.keyboard.latin.dictionary.Dictionary::class.java,
+            Mockito.withSettings().useConstructor("main", Locale("en"))
+                .defaultAnswer(Mockito.CALLS_REAL_METHODS))
+        val typedInfo = SuggestedWordInfo(typed, "", 0, SuggestedWordInfo.KIND_TYPED,
+            if (valid) source else helium314.keyboard.latin.dictionary.Dictionary.DICTIONARY_USER_TYPED, 0, 0)
+        val infos = arrayListOf(typedInfo)
+        candidates.forEach { infos.add(SuggestedWordInfo(it, "", 100, SuggestedWordInfo.KIND_CORRECTION, source, 0, 0)) }
+        val words = SuggestedWords(infos, null, typedInfo, valid, false, false, SuggestedWords.INPUT_STYLE_TYPING, 0)
+        LatinIME::class.java.getDeclaredMethod("setSuggestedWords", SuggestedWords::class.java)
+            .apply { isAccessible = true }.invoke(latinIME, words)
+    }
+
+    @Test fun r22NativeCandidateObservationsDriveActualImeSpellingEdit() {
+        r22Enable("necesito cotisacion")
+        r22NativeCandidates("cotisacion", false, listOf("cotización", "cotizaciones"))
+        r22Key(' '.code)
+        assertEquals("necesito cotización ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("necesito cotisacion ", text)
+        checkConnectionConsistency()
+    }
+
+    @Test fun r22ValidPersonalAndBilingualWordsNeverUseCandidateOverride() {
+        for (word in listOf("cotisacion", "meeting")) {
+            r22Enable("necesito $word")
+            r22NativeCandidates(word, true, listOf("cotización"))
+            r22Key(' '.code)
+            assertEquals("necesito $word ", text)
+        }
+    }
+
+    @Test fun r22AmbiguousNativeCandidatesStayManual() {
+        r22Enable("casz")
+        r22NativeCandidates("casz", false, listOf("casa", "caza"))
+        r22Key(' '.code)
+        assertEquals("casz ", text)
+    }
+
+    @Test fun r22TruncatedContextFailsClosed() {
+        val original = "palabra ".repeat(70) + "voy haber si puedo"
+        r22Enable(original)
+        r22Key(' '.code)
+        assertEquals("$original ", text)
+    }
+
+    @Test fun r22LaterTypingInvalidatesUndo() {
+        r22Enable("voy haber si puedo")
+        r22Key(' '.code)
+        r22Key('x'.code)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("voy a ver si puedo ", text)
+    }
+
+    @Test fun r22PasswordAndQuotedTextStayExact() {
+        r22Enable("\"voy haber si puedo\"")
+        r22Key(' '.code)
+        assertEquals("\"voy haber si puedo\" ", text)
+        r22Enable("voy haber si puedo")
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        ShadowInputMethodService.editorPackage = "fixture.editor"
+        r22Key(' '.code)
+        assertEquals("voy haber si puedo ", text)
+    }
+
+    @Test fun aiConfirmedReplacementKeepsCacheConsistent() {
+        setText("  hola 👋\n")
+        val original = text
+        val method = try { RichInputConnection::class.java.getMethod("replaceTextForAi", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, CharSequence::class.java, CharSequence::class.java) }
+            catch (missing: NoSuchMethodException) { throw AssertionError("Confirmed IME edit adapter missing", missing) }
+        assertEquals(true, method.invoke(connection, 0, original.length, original, "Hola 👋"))
+        assertEquals("Hola 👋", text)
+        assertEquals(text, getTextFromConnection())
+        assertEquals(false, method.invoke(connection, 0, text.length, "wrong original", "should not insert"))
+        assertEquals("Hola 👋", text)
     }
 
     @Test fun inputCode() {
@@ -155,43 +959,109 @@ class InputLogicTest {
     }
 
     @Test fun combineHangul() {
-        val ko = SubtypeSettings.getResourceSubtypesForLocale("ko".constructLocale()).first()
+        val ko = koreanCombiningSubtype()
         latinIME.switchToSubtype(ko)
         chainInput("ㅂㄱㅑ")
         assertEquals("ㅂ갸", text)
     }
 
     @Test fun emojiHangul() {
-        val ko = SubtypeSettings.getResourceSubtypesForLocale("ko".constructLocale()).first()
+        val ko = koreanCombiningSubtype()
         latinIME.switchToSubtype(ko)
         input(0x1F970)
         assertEquals("\uD83E\uDD70", text)
     }
 
+    @Test fun R262PickingEmojiReplacesOnlyCurrentWordAndPreservesSurroundingText() {
+        setText("hola  después")
+        setCursorPosition(5)
+        chainInput("gato")
+        assertEquals("hola gato después", text)
+        assertEquals("gato", composingText)
+
+        pickSuggestion("🐈")
+
+        assertEquals("hola 🐈 después", text)
+        assertEquals("hola 🐈", textBeforeCursor)
+        assertEquals(" después", textAfterCursor)
+        assertEquals(7, cursor)
+        checkConnectionConsistency()
+    }
+
+    @Test fun R262GifSearchGesturesNeverMoveOrDeleteTheHostDraft() {
+        setText("borrador intacto")
+        val host = Mockito.mock(LatinIME::class.java)
+        Mockito.`when`(host.isInternalInputPanelShowing).thenReturn(true)
+        val listener = helium314.keyboard.keyboard.KeyboardActionListenerImpl(host, inputLogic)
+        val originalCursor = cursor
+
+        kotlin.test.assertTrue(listener.onHorizontalSpaceSwipe(-3))
+        kotlin.test.assertTrue(listener.onVerticalSpaceSwipe(3))
+        listener.onMoveDeletePointer(-3)
+        assertEquals(originalCursor, cursor)
+        assertEquals(originalCursor, selectionStart)
+        assertEquals("borrador intacto", text)
+
+        setCursorPosition(2, 6)
+        listener.onUpWithDeletePointerActive()
+        assertEquals(2, selectionStart)
+        assertEquals(6, selectionEnd)
+        assertEquals("borrador intacto", text)
+        checkConnectionConsistency()
+    }
+
     // todo: make it work, but it might not be that simple because adding is done in combiner
     //  https://github.com/HeliBorg/HeliBoard/issues/214
-    @Test fun insertLetterIntoWordHangulFails() {
-        if (BuildConfig.BUILD_TYPE == "runTests") return
-        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("ko".constructLocale()).first())
+    @Test fun insertLetterIntoWordHangulPreservesSuffix() {
+        latinIME.switchToSubtype(koreanCombiningSubtype())
         chainInput("ㅛㅎㄹㅎㅕㅛ")
         setCursorPosition(3)
-        input('ㄲ') // fails, as expected from the hangul issue when processing the event in onCodeInput
+        input('ㄲ')
         assertEquals("ㅛㅎㄹㄲ혀ㅛ", getWordAtCursor())
         assertEquals("ㅛㅎㄹㄲ혀ㅛ", getTextFromConnection())
         assertEquals("ㅛㅎㄹㄲ혀ㅛ", textBeforeCursor + textAfterCursor)
         assertEquals(4, getCursorPosition())
         assertEquals(4, cursor)
+        // Continue composing the inserted syllable, then undo its last Jamo.
+        input('ㅏ')
+        assertEquals("ㅛㅎㄹ까혀ㅛ", text)
+        assertEquals("혀ㅛ", textAfterCursor)
+        assertEquals(4, cursor)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("ㅛㅎㄹㄲ혀ㅛ", text)
+        assertEquals("혀ㅛ", textAfterCursor)
+        assertEquals(4, cursor)
+    }
+
+    @Test fun spaceInsideHangulPreservesSuffix() {
+        latinIME.switchToSubtype(koreanCombiningSubtype())
+        chainInput("ㅛㅎㄹㅎㅕㅛ")
+        setCursorPosition(3)
+        input(' ')
+        assertEquals("ㅛㅎㄹ 혀ㅛ", text)
+        assertEquals("혀ㅛ", textAfterCursor)
+        assertEquals(4, cursor)
+    }
+
+    @Test fun punctuationInsideHangulPreservesSuffix() {
+        latinIME.switchToSubtype(koreanCombiningSubtype())
+        chainInput("ㅛㅎㄹㅎㅕㅛ")
+        setCursorPosition(3)
+        input('.')
+        assertEquals("ㅛㅎㄹ.혀ㅛ", text)
+        assertEquals("혀ㅛ", textAfterCursor)
+        assertEquals(4, cursor)
     }
 
     // see issue 1447
     @Test fun separatorAfterHangul() {
-        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("ko".constructLocale()).first())
+        latinIME.switchToSubtype(koreanCombiningSubtype())
         chainInput("ㅛ.")
         assertEquals("ㅛ.", text)
     }
 
     @Test fun deleteHangulInDebugMode() { // issue 1551, later only happened on phone
-        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("ko".constructLocale()).first())
+        latinIME.switchToSubtype(koreanCombiningSubtype())
         setText("ㅛㅛ ")
         functionalKeyPress(KeyCode.DELETE)
         functionalKeyPress(KeyCode.DELETE)
@@ -428,7 +1298,7 @@ class InputLogicTest {
     @Test fun `no intermediate commit in URL field with protocol`() {
         setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         chainInput("http://bla.com/img.jpg")
-        assertEquals("http", lastAddedWord) // todo: somehow avoid?
+        assertEquals("", lastAddedWord) // URI fields must not retain protocol in learned history.
         assertEquals("http://bla.com/img.jpg", text)
         assertEquals("bla.com/img.jpg", composingText)
     }
@@ -437,7 +1307,7 @@ class InputLogicTest {
         latinIME.prefs().edit { putBoolean(Settings.PREF_URL_DETECTION, true) }
         setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         chainInput("http://bla.com/img.jpg")
-        assertEquals("http", lastAddedWord) // todo: somehow avoid?
+        assertEquals("", lastAddedWord) // URI fields must not retain protocol in learned history.
         assertEquals("http://bla.com/img.jpg", text)
         assertEquals("bla.com/img.jpg", composingText)
     }
@@ -728,9 +1598,14 @@ class InputLogicTest {
         currentScript = ScriptUtils.SCRIPT_LATIN
         ShadowInputMethodService.reset()
         lastAddedWord = ""
+        ShadowFacilitator2.initializedMain = true
+        ShadowFacilitator2.uninitializedMain = false
 
         // reset settings
+        latinIME.getSharedPreferences("keyboard_ai_private", 0).edit().clear().commit()
         latinIME.prefs().edit { clear() }
+        // The new persistent singleton must be isolated just like preferences/dictionaries.
+        helium314.keyboard.latin.ai.local.PersonalTypingStore.get(latinIME).erase()
 
         setText("") // (re)sets selection and composing word
     }
@@ -746,6 +1621,7 @@ class InputLogicTest {
         val insert = StringUtils.newSingleCodePointString(codePoint)
         val phantomSpaceToInsert = if (spaceState == SpaceState.PHANTOM) " " else ""
         val oldIsAtEnd = !composer.isCursorFrontOrMiddleOfComposingWord
+        val oldComposingStart = composingStart
 
         latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(codePoint))
         handleMessages()
@@ -761,7 +1637,9 @@ class InputLogicTest {
         }
         assertEquals(oldAfter, textAfterCursor)
         assertEquals(textBeforeCursor + textAfterCursor, getTextFromConnection())
-        if (composer.isComposingWord) // if we're not composing any more cursor is always at the end
+        // A new composing range may legitimately begin at a moved cursor.
+        // Preserve the cursor-position invariant only while editing the same range.
+        if (composer.isComposingWord && oldComposingStart == composingStart)
             assertEquals(oldIsAtEnd, !composer.isCursorFrontOrMiddleOfComposingWord)
         checkConnectionConsistency()
     }
@@ -792,7 +1670,7 @@ class InputLogicTest {
         checkConnectionConsistency()
     }
 
-    private fun getWordAtCursor() = connection.getWordRangeAtCursor(settingsValues.mSpacingAndPunctuations, currentScript)?.mWord
+    private fun getWordAtCursor() = connection.getWordRangeAtCursor(settingsValues.mSpacingAndPunctuations)?.mWord
 
     private fun setCursorPosition(start: Int, end: Int = start, weirdTextField: Boolean = false) {
         val ei = EditorInfo()
@@ -906,28 +1784,45 @@ class InputLogicTest {
 
     // always need to handle messages for proper simulation
     private fun handleMessages() {
-        while (messages.isNotEmpty()) {
-            latinIME.mHandler.handleMessage(messages.first())
-            messages.removeAt(0)
-        }
-        while (delayedMessages.isNotEmpty()) {
-            val msg = delayedMessages.first()
-            if (msg.what != 2) // MSG_UPDATE_SUGGESTION_STRIP, we want to ignore it because it's irrelevant and has a 500 ms timeout
-                latinIME.mHandler.handleMessage(delayedMessages.first())
-            delayedMessages.removeAt(0)
-            // delayed messages may post further messages, handle before next delayed message
-            while (messages.isNotEmpty()) {
-                latinIME.mHandler.handleMessage(messages.first())
-                messages.removeAt(0)
+        // Producers run on worker threads. Observe both queues in a single critical section
+        // and dispatch outside it so handlers may enqueue follow-up work.
+        var processed = 0
+        while (true) {
+            val msg = synchronized(messages) {
+                when {
+                    messages.isNotEmpty() -> messages.removeAt(0)
+                    delayedMessages.isNotEmpty() -> delayedMessages.removeAt(0).takeUnless { it.what == 2 }
+                    else -> {
+                        assertEquals(0, messages.size)
+                        assertEquals(0, delayedMessages.size)
+                        return
+                    }
+                }
             }
+            check(++processed <= 10000) { "Message loop did not drain: ${msg?.let { r25Describe(it) }}" }
+            // Delayed MSG_UPDATE_SUGGESTION_STRIP is deliberately ignored as before.
+            if (msg != null) latinIME.mHandler.handleMessage(msg)
         }
-        assertEquals(0, messages.size)
-        assertEquals(0, delayedMessages.size)
     }
 
 }
 
 private var currentScript = ScriptUtils.SCRIPT_LATIN
+// R2.5 forensic harness only. Never alters message queue semantics or production IME.
+private val r25Origins = Collections.synchronizedMap(WeakHashMap<Message, String>())
+private fun r25Capture(message: Message, mode: String) {
+    if (System.getProperty("tactic.r25.trace") != "1") return
+    val caller = Thread.currentThread().stackTrace.drop(2).take(12).joinToString(" <- ") {
+        it.className + "." + it.methodName + ":" + it.lineNumber
+    }
+    r25Origins[message] = "publishedEpochMs=" + System.currentTimeMillis() +
+        " publishedNano=" + System.nanoTime() + " thread=" + Thread.currentThread().name +
+        " via=" + mode + " caller=" + caller
+}
+private fun r25Describe(message: Message): String =
+    "what=" + message.what + " arg1=" + message.arg1 + " arg2=" + message.arg2 +
+        " target=" + message.target?.javaClass?.name +
+        " origin=" + (r25Origins[message] ?: "unobserved") 
 private val messages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 
@@ -941,11 +1836,13 @@ private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowI
 class ShadowHandler {
     @Implementation
     fun sendMessage(message: Message) {
-        messages.add(message)
+        r25Capture(message, "sendMessage")
+        synchronized(messages) { messages.add(message) }
     }
     @Implementation
     fun sendMessageDelayed(message: Message, delay: Long) {
-        delayedMessages.add(message)
+        r25Capture(message, "sendMessageDelayed delayMs=" + delay)
+        synchronized(messages) { delayedMessages.add(message) }
     }
 }
 
@@ -966,6 +1863,18 @@ class ShadowKeyboardSwitcher {
 
 @Implements(DictionaryFacilitatorImpl::class)
 class ShadowFacilitator2 {
+    // Robolectric provides no real native dictionaries; model their readiness explicitly,
+    // instead of silently treating an empty fixture as production dictionary availability.
+    @Implementation
+    fun hasAtLeastOneInitializedMainDictionary(): Boolean = initializedMain
+
+    @Implementation
+    fun hasAtLeastOneUninitializedMainDictionary(): Boolean = uninitializedMain
+
+    @Implementation
+    fun isValidSpellingWord(word: String): Boolean =
+        helium314.keyboard.latin.ai.local.R241WritingTest.Vocabulary().valid(word)
+
     @Implementation
     fun addToUserHistory(suggestion: String, wasAutoCapitalized: Boolean,
                          ngramContext: NgramContext, timeStampInSeconds: Long,
@@ -974,5 +1883,7 @@ class ShadowFacilitator2 {
     }
     companion object {
         var lastAddedWord = ""
+        var initializedMain = true
+        var uninitializedMain = false
     }
 }

@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -30,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +70,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.util.EnumMap
 import androidx.core.content.edit
+import java.util.Locale
 
 @Composable
 fun ColorThemePickerDialog(
@@ -91,11 +96,12 @@ fun ColorThemePickerDialog(
             else -> null
         }
     }.toSortedSet() // we don't want duplicates, and we want a consistent order
-    val selectedColor = prefs.getString(setting.key, default)!!
-    if (selectedColor !in defaultColors)
+    val selectedColor = KeyboardTheme.normalizeThemeName(prefs.getString(setting.key, default)!!)
+    if (selectedColor !in defaultColors && !KeyboardTheme.isDynamicTheme(selectedColor))
         userColors.add(selectedColor) // there are cases where we have no settings for a user theme
 
     val colors = listOf("") + userColors + defaultColors
+    val firstDynamicColor = defaultColors.firstOrNull(KeyboardTheme::isDynamicTheme)
     val state = rememberLazyListState()
     LaunchedEffect(selectedColor) {
         val index = colors.indexOf(selectedColor)
@@ -119,6 +125,16 @@ fun ColorThemePickerDialog(
                     items(colors) { item ->
                         if (item == "") {
                             AddColorRow(onDismissRequest, userColors, targetScreen, setting.key)
+                        } else if (item == firstDynamicColor) {
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.dynamic_colors_section),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                                )
+                                ColorItemRow(onDismissRequest, item, item == selectedColor, false, targetScreen, setting.key)
+                            }
                         } else {
                             ColorItemRow(onDismissRequest, item, item == selectedColor, item in userColors, targetScreen, setting.key)
                         }
@@ -184,6 +200,7 @@ private fun AddColorRow(onDismissRequest: () -> Unit, userColors: Collection<Str
             value = textValue,
             onValueChange = { textValue = it },
             modifier = Modifier.weight(1f),
+            shape = MaterialTheme.shapes.medium,
             singleLine = true,
             label = label,
             textStyle = contentTextDirectionStyle,
@@ -206,13 +223,17 @@ private fun ColorItemRow(onDismissRequest: () -> Unit, item: String, isSelected:
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
             .clickable {
                 onDismissRequest()
                 prefs.edit {putString(prefKey, item)}
                 KeyboardSwitcher.getInstance().setThemeNeedsReload()
             }
             .padding(start = 6.dp)
-            .heightIn(min = 40.dp)
+            .heightIn(min = 52.dp)
     ) {
         RadioButton(
             selected = isSelected,

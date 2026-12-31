@@ -9,11 +9,11 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2"
     tools:ignore="MissingTranslation">
     <!-- Name of Android spell checker service. The app name should not be translated. -->
-    <string name="spell_checker_service_name">HeliBoard Spell Checker</string>
+    <string name="spell_checker_service_name">Tactic Keyboard Spell Checker</string>
     <!-- Title for IME settings screen. The app name should not be translated. -->
-    <string name="ime_settings">HeliBoard Settings</string>
+    <string name="ime_settings">Tactic Keyboard Settings</string>
     <!-- Title for the spell checking service settings screen. The app name should not be translated. -->
-    <string name="android_spell_checker_settings">HeliBoard Spell Checker Settings</string>
+    <string name="android_spell_checker_settings">Tactic Keyboard Spell Checker Settings</string>
     <!-- Option to provide vibrate/haptic feedback on keypress -->
     <string name="vibrate_on_keypress">Vibrate on keypress</string>
     <!-- Option to provide vibrate/haptic feedback on keypress even in do not disturb mode -->
@@ -46,6 +46,9 @@
     <string name="settings_screen_correction">Text correction</string>
     <!-- Settings screen title for advanced settings -->
     <string name="settings_screen_advanced">Advanced</string>
+    <string name="settings_category_keyboard">Keyboard</string>
+    <string name="settings_category_writing">Writing &amp; languages</string>
+    <string name="settings_category_app">App</string>
     <!-- Settings screen title for keyboard theme settings -->
     <string name="settings_screen_theme">Theme</string>
     <!-- Settings category title for Preference/Input settings -->
@@ -731,6 +734,18 @@ New dictionary:
     <string name="theme_name_black" tools:keep="@string/theme_name_black">Black</string>
     <!-- Theme name for dynamic colors light theme -->
     <string name="theme_name_dynamic" tools:keep="@string/theme_name_dynamic">Dynamic colors</string>
+    <string name="dynamic_colors_section">Dynamic Colors</string>
+    <string name="theme_name_dynamic_system" tools:keep="@string/theme_name_dynamic_system">Dynamic · System</string>
+    <string name="theme_name_dynamic_neutral" tools:keep="@string/theme_name_dynamic_neutral">Dynamic · Neutral</string>
+    <string name="theme_name_dynamic_monochrome" tools:keep="@string/theme_name_dynamic_monochrome">Dynamic · Monochrome</string>
+    <string name="theme_name_dynamic_tonal_spot" tools:keep="@string/theme_name_dynamic_tonal_spot">Dynamic · Tonal Spot</string>
+    <string name="theme_name_dynamic_vibrant" tools:keep="@string/theme_name_dynamic_vibrant">Dynamic · Vibrant</string>
+    <string name="theme_name_dynamic_rainbow" tools:keep="@string/theme_name_dynamic_rainbow">Dynamic · Rainbow</string>
+    <string name="theme_name_dynamic_expressive" tools:keep="@string/theme_name_dynamic_expressive">Dynamic · Expressive</string>
+    <string name="theme_name_dynamic_fidelity" tools:keep="@string/theme_name_dynamic_fidelity">Dynamic · Fidelity</string>
+    <string name="theme_name_dynamic_content" tools:keep="@string/theme_name_dynamic_content">Dynamic · Content</string>
+    <string name="theme_name_dynamic_fruit_salad" tools:keep="@string/theme_name_dynamic_fruit_salad">Dynamic · Fruit Salad</string>
+    <string name="theme_name_dynamic_cmf" tools:keep="@string/theme_name_dynamic_cmf">Dynamic · CMF</string>
     <!-- Theme name for blue-gray theme -->
     <string name="theme_name_blue_gray" tools:keep="@string/theme_name_blue_gray">Blue Gray</string>
     <!-- Theme name for brown theme -->
@@ -1311,4 +1326,6 @@ New dictionary:
     <string name="gesture_data_swipe_o_scope">Tool for visualizing gesture data: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
 
     <!-- new strings should go above the section for gesture data gathering -->
+    <string name="r252_by_app_colors">Dynamic colors by app</string>
+    <string name="r252_by_app_colors_summary">Use each app icon as the color source for local dynamic families. Off by default; applies when opening another text field.</string>
 </resources>

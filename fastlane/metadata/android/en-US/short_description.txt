@@ -1,1 +1,1 @@
-Customizable open-source keyboard
+Customizable keyboard with local typing and optional assistance.

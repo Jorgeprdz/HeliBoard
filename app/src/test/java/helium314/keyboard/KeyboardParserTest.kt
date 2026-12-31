@@ -463,14 +463,30 @@ f""", // no newline at the end
     @Test fun `de_DE has extra keys`() {
         val editorInfo = EditorInfo()
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.GERMANY, "qwertz+", true)
-        val (_, keys) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
-        assertEquals(11, keys[0].size)
-        assertEquals(11, keys[1].size)
-        assertEquals(10, keys[2].size)
-        val (_, keys2) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET_AUTOMATIC_SHIFTED)
-        assertEquals(11, keys2[0].size)
-        assertEquals(11, keys2[1].size)
-        assertEquals(10, keys2[2].size)
+        // This bilingual APK intentionally omits German locale assets. Supply the
+        // parser's German extra-key input in the fixture, not in the shipped UI.
+        val fixture = LocaleKeyboardInfos(
+            "[extra_keys]\n1: ü\n2: ö\n2: ä\n3: ß\n".byteInputStream(), Locale.GERMANY)
+        @Suppress("UNCHECKED_CAST")
+        val cache = LocaleKeyboardInfos::class.java
+            .getDeclaredField("localeKeyboardInfosCache").apply { isAccessible = true }
+            .get(null) as MutableMap<String, LocaleKeyboardInfos>
+        val settings = helium314.keyboard.latin.settings.Settings.getValues()
+        val cacheKey = (settings.mSecondaryLocales + Locale.GERMANY)
+            .joinToString { it.toString() } + settings.mShowMorePopupKeys
+        cache[cacheKey] = fixture
+        try {
+            val (_, keys) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
+            assertEquals(11, keys[0].size)
+            assertEquals(11, keys[1].size)
+            assertEquals(10, keys[2].size)
+            val (_, keys2) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET_AUTOMATIC_SHIFTED)
+            assertEquals(11, keys2[0].size)
+            assertEquals(11, keys2[1].size)
+            assertEquals(10, keys2[2].size)
+        } finally {
+            LocaleKeyboardInfos.clearCache()
+        }
     }
 
     @Test fun `popup key count does not depend on shift for (for simple layout)`() {
@@ -598,6 +614,28 @@ f""", // no newline at the end
         @Suppress("UNCHECKED_CAST")
         return builder.build() to keysInRowsField.get(builder) as ArrayList<ArrayList<KeyParams>>
     }
+
+    @Test fun placeholderAsOnlyPopup() { // https://github.com/HeliBorg/HeliBoard/issues/1324
+        val keyParams = LayoutParser.parseJsonString("""[[{ "label": "ক", "popup": { "relevant": [
+       { "type": "placeholder" }
+      ]
+    } }]]""").flatMap { row -> row.mapNotNull { it.compute(params)?.toKeyParams(params) } }.single()
+        assertEquals(null, keyParams.mPopupKeys)
+        keyParams.mAbsoluteWidth = 1f
+        keyParams.mAbsoluteHeight = 1f
+        val key = keyParams.createKey()
+        assertEquals(false, key.isLongPressEnabled)
+    }
+
+    @Test fun placeholderNextToOtherPopup() {
+        val key = LayoutParser.parseJsonString("""[[{ "label": "ক", "popup": { "relevant": [
+       { "type": "placeholder" }, { "label": "k" }
+      ]
+    } }]]""").flatMap { row -> row.mapNotNull { it.compute(params) } }.single()
+        assertEquals(1, key.toKeyParams(params).mPopupKeys?.size)
+        assertEquals("k", key.toKeyParams(params).mPopupKeys?.first()?.mLabel)
+    }
+
 }
 
 @Implements(ProximityInfo::class)

@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.GestureDetector
 import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.LayoutInflater
@@ -24,12 +25,17 @@ import android.view.View.OnLongClickListener
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.KeyboardTypeface
+import helium314.keyboard.latin.ai.SuggestionStripArbiter
+import helium314.keyboard.latin.utils.getCustomKeyCode
+import helium314.keyboard.latin.utils.getCustomLongpressKeyCode
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
@@ -81,12 +87,22 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         fun removeSuggestion(word: String?)
         fun removeExternalSuggestions()
         fun onSwipeDownOnToolbar()
+        fun onAiAction(action: String)
     }
 
     private val moreSuggestionsContainer: View
     private val wordViews = ArrayList<TextView>()
     private val debugInfoViews = ArrayList<TextView>()
     private val dividerViews = ArrayList<View>()
+    private val stripArbiter = SuggestionStripArbiter()
+    private var normalExternal: View? = null
+    private var normalExternalClose = false
+    private var stickerSlot: TextView? = null
+    private var stickerOriginalText: CharSequence? = null
+    private var stickerOriginalEnabled = true
+    private var stickerOriginalDescription: CharSequence? = null
+    private var pendingRtl = false
+    val isAiActive get() = stripArbiter.active()
 
     init {
         val inflater = LayoutInflater.from(context)
@@ -94,15 +110,20 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         moreSuggestionsContainer = inflater.inflate(R.layout.more_suggestions, null)
 
         val colors = Settings.getValues().mColors
-        colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        setBackgroundColor(Color.TRANSPARENT)
         repeat(SuggestedWords.MAX_SUGGESTIONS) {
             val word = TextView(context, null, R.attr.suggestionWordStyle)
             word.contentDescription = resources.getString(R.string.spoken_empty_suggestion)
             word.setOnClickListener(this)
             word.setOnLongClickListener(this)
-            colors.setBackground(word, ColorType.STRIP_BACKGROUND)
+            word.setBackgroundColor(Color.TRANSPARENT)
             wordViews.add(word)
             val divider = inflater.inflate(R.layout.suggestion_divider, null)
+            if (divider is android.widget.ImageView) {
+                divider.setColorFilter(colors.get(ColorType.TOOL_BAR_KEY))
+                divider.alpha = .18f
+                divider.scaleY = .74f
+            }
             dividerViews.add(divider)
             val info = TextView(context, null, R.attr.suggestionWordStyle)
             info.setTextColor(colors.get(ColorType.KEY_TEXT))
@@ -140,8 +161,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         toolbarExpandKey.layoutParams.height = toolbarHeight
         toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
         colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
-        colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
-        colors.setColor(toolbarExpandKey.background, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND)
+        tintExpandButton(toolbarExpandKey, colors)
+        toolbarExpandKey.background.alpha = 0
 
         // background indicator for pinned keys
         val color = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND) or -0x1000000 // ignore alpha (in Java this is more readable 0xFF000000)
@@ -161,9 +182,26 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             setupKey(button, colors)
             toolbar.addView(button)
         }
+        // Dedicated media entry; it does not depend on the AI enable switch or alter letter keys.
+        val gifButton = TextView(context, null, R.attr.suggestionWordStyle).apply {
+            text = "GIF"
+            contentDescription = "GIF y stickers"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(colors.get(ColorType.TOOL_BAR_KEY))
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = LinearLayout.LayoutParams(toolbarKeyLayoutParams.width,
+                LinearLayout.LayoutParams.MATCH_PARENT).apply { weight = 1f }
+            setOnClickListener { listener.onAiAction("GIF") }
+        }
+        toolbar.addView(gifButton)
         for (pinnedKey in getPinnedToolbarKeys(context.prefs())) {
             val button = createToolbarKey(context, pinnedKey)
             button.layoutParams = toolbarKeyLayoutParams
+            if (pinnedKey == ToolbarKey.CLIPBOARD && usesAiAccess(true)) {
+                button.setImageResource(R.drawable.ic_ai_sparkles)
+                button.contentDescription = "Asistente IA (mantener para portapapeles)"
+            }
             setupKey(button, colors)
             pinnedKeys.addView(button)
             val pinnedKeyInToolbar = toolbar.findViewWithTag<View>(pinnedKey)
@@ -228,6 +266,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     fun setToolbarVisibility(toolbarVisible: Boolean) {
+        if (stripArbiter.active() && toolbarVisible) return
         pinnedKeys.isVisible = !toolbarVisible
         suggestionsStrip.isVisible = !toolbarVisible
         toolbarContainer.isVisible = toolbarVisible
@@ -242,9 +281,14 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {
+        val displaySuggestions = suggestions.withVisibleEmoji()
+        stripArbiter.rememberPredictions(displaySuggestions)
+        pendingRtl = isRtlLanguage
+        normalExternal = null
+        if (stripArbiter.active()) return
         clear()
         setRtl(isRtlLanguage)
-        suggestedWords = suggestions
+        suggestedWords = displaySuggestions
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
             context, suggestedWords, suggestionsStrip, this
         )
@@ -252,7 +296,65 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         updateKeys()
     }
 
+    /** Reuses a physical rightmost native word slot; view count, weights and colors stay native. */
+    fun canShowTextStickerSuggestion(): Boolean = !stripArbiter.active() && !isExternalSuggestionVisible &&
+        !toolbarContainer.isVisible && suggestionsStrip.isVisible && !isShowingMoreSuggestionPanel &&
+        textStickerTarget() != null
+
+    private fun textStickerTarget(): TextView? {
+        val words = (0 until suggestionsStrip.childCount)
+            .map { suggestionsStrip.getChildAt(it) }.filterIsInstance<TextView>()
+        if (words.size < 3) return null
+        val target = if (suggestionsStrip.layoutDirection == LAYOUT_DIRECTION_RTL) words.first() else words.last()
+        // Native emoji suggestions occupy this slot. Keep their original text and tap action.
+        val index = target.tag as? Int
+        if (index != null && index in 0 until suggestedWords.size() && suggestedWords.getInfo(index).isEmoji)
+            return null
+        return target
+    }
+
+    fun showTextStickerSuggestion(bitmap: android.graphics.Bitmap, send: Runnable, save: Runnable): Boolean {
+        if (!canShowTextStickerSuggestion() || bitmap.isRecycled) return false
+        clearTextStickerSuggestion()
+        val target = textStickerTarget() ?: return false
+        stickerSlot = target
+        stickerOriginalText = target.text
+        stickerOriginalEnabled = target.isEnabled
+        target.isEnabled = true
+        stickerOriginalDescription = target.contentDescription
+        val side = min(28.dpToPx(resources), resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) - 4.dpToPx(resources))
+        val drawable = android.graphics.drawable.BitmapDrawable(resources, bitmap)
+        drawable.setBounds(0, 0, side.coerceAtLeast(1), side.coerceAtLeast(1))
+        target.text = android.text.SpannableString("\uFFFC").apply {
+            setSpan(android.text.style.ImageSpan(drawable, android.text.style.ImageSpan.ALIGN_BASELINE), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        target.contentDescription = "Enviar sticker de texto; mantener pulsado para guardar"
+        target.setOnClickListener { send.run() }
+        target.setOnLongClickListener { save.run(); true }
+        return true
+    }
+
+    fun clearTextStickerSuggestion() {
+        stickerSlot?.let { target ->
+            target.text = stickerOriginalText
+            target.isEnabled = stickerOriginalEnabled
+            target.contentDescription = stickerOriginalDescription
+            target.setOnClickListener(this)
+            target.setOnLongClickListener(this)
+        }
+        stickerSlot = null
+        stickerOriginalText = null
+        stickerOriginalDescription = null
+    }
+
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
+        normalExternal = view
+        normalExternalClose = addCloseButton
+        if (!stripArbiter.active()) renderExternalSuggestionView(view, addCloseButton)
+    }
+
+    private fun renderExternalSuggestionView(view: View?, addCloseButton: Boolean) {
+        (view?.parent as? ViewGroup)?.removeView(view)
         clear()
         isExternalSuggestionVisible = true
 
@@ -276,6 +378,110 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
 
         if (Settings.getValues().mAutoHideToolbar) setToolbarVisibility(false)
+    }
+
+    /** AI content reuses the existing suggestion strip without changing keyboard geometry. */
+    private class Spectrum(context: Context) : View(context) {
+        private val levels = FloatArray(22)
+        private val target = FloatArray(22)
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = helium314.keyboard.latin.ai.AiMenuTheme.resolveKeyboard(context).onSurface
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        fun update(values: FloatArray) {
+            values.copyInto(target)
+            postInvalidateOnAnimation()
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val step = width.toFloat() / levels.size
+            paint.strokeWidth = step * .55f
+            val mid = height / 2f
+            var moving = false
+            for (i in levels.indices) {
+                val change = target[i] - levels[i]
+                levels[i] += change * (if (change > 0) .5f else .22f)
+                moving = moving || kotlin.math.abs(change) > .01f
+                val x = (i + .5f) * step
+                val h = mid * (.03f + .82f * levels[i])
+                canvas.drawLine(x, mid - h, x, mid + h, paint)
+            }
+            if (moving) postInvalidateOnAnimation()
+        }
+    }
+    private var spectrum: Spectrum? = null
+    fun updateVoiceSpectrum(levels: FloatArray) { spectrum?.update(levels) }
+    fun showVoiceSpectrum() {
+        setAiChoices(arrayOf("Escuchando…"))
+        val row = (suggestionsStrip.getChildAt(0) as? HorizontalScrollView)?.getChildAt(0) as? LinearLayout ?: return
+        spectrum = Spectrum(context).also { row.addView(it, LinearLayout.LayoutParams(
+            (128 * resources.displayMetrics.density).toInt(), LinearLayout.LayoutParams.MATCH_PARENT)) }
+    }
+
+    fun setAiChoices(choices: Array<String>) {
+        spectrum = null
+        if (!stripArbiter.active() && stripArbiter.latestPredictions() == null) stripArbiter.rememberPredictions(suggestedWords)
+        stripArbiter.enter(toolbarContainer.isVisible)
+        val horizontal = HorizontalScrollView(context)
+        horizontal.isHorizontalScrollBarEnabled = false
+        val container = LinearLayout(context)
+        container.orientation = LinearLayout.HORIZONTAL
+        val pad = (8 * resources.displayMetrics.density).toInt()
+        val aiTheme = helium314.keyboard.latin.ai.AiMenuTheme.resolveKeyboard(context)
+        horizontal.setBackgroundColor(aiTheme.surface)
+        container.setBackgroundColor(aiTheme.surface)
+        for (choice in choices) {
+            val item = com.google.android.material.button.MaterialButton(helium314.keyboard.latin.ai.AiMenuTheme.expressiveContext(context))
+            item.minHeight = 0
+            item.minimumHeight = 0
+            item.insetTop = 0
+            item.insetBottom = 0
+            item.text = choice
+            aiTheme.styleChoice(item)
+            item.gravity = android.view.Gravity.CENTER
+            item.isSingleLine = true
+            item.setPadding(pad, 0, pad, 0)
+            item.setOnClickListener { listener.onAiAction(choice) }
+            container.addView(item, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        }
+        horizontal.addView(container)
+        renderExternalSuggestionView(horizontal, false)
+        setToolbarVisibility(false)
+    }
+
+    fun closeAiChoices() {
+        spectrum = null
+        if (!stripArbiter.active()) return
+        val restoreToolbar = stripArbiter.restoreToolbarVisible()
+        val external = normalExternal
+        val externalClose = normalExternalClose
+        stripArbiter.exit()
+        if (external != null) setExternalSuggestionView(external, externalClose)
+        else setSuggestions(stripArbiter.latestPredictions() as? SuggestedWords ?: suggestedWords, pendingRtl)
+        setToolbarVisibility(restoreToolbar)
+    }
+
+    private fun usesAiAccess(pinned: Boolean) = SuggestionStripArbiter.usesAiAccess(
+        // Local tools remain accessible independently of Gemini network consent.
+        true, pinned,
+        getCustomKeyCode(ToolbarKey.CLIPBOARD, context.prefs()) != null,
+        getCustomLongpressKeyCode(ToolbarKey.CLIPBOARD, context.prefs()) != null)
+
+    private fun isAiAccess(view: View) = view.tag == ToolbarKey.CLIPBOARD && usesAiAccess(view.parent === pinnedKeys)
+
+    fun refreshAiAccess() {
+        for (i in 0 until pinnedKeys.childCount) {
+            val button = pinnedKeys.getChildAt(i) as? ImageButton ?: continue
+            if (button.tag != ToolbarKey.CLIPBOARD) continue
+            if (isAiAccess(button)) {
+                button.setImageResource(R.drawable.ic_ai_sparkles)
+                button.contentDescription = "Asistente IA (mantener para portapapeles)"
+            } else {
+                button.setImageDrawable(KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.CLIPBOARD.name, context))
+                button.contentDescription = ToolbarKey.CLIPBOARD.name.lowercase().let { context.getString(R.string.clipboard) }
+            }
+            Settings.getValues().mColors.setColor(button, ColorType.TOOL_BAR_KEY)
+        }
     }
 
     fun setMoreSuggestionsHeight(remainingHeight: Int) {
@@ -303,7 +509,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     override fun onDetachedFromWindow() {
+        if (holdingMic) {
+            holdingMic = false
+            listener.onAiAction("MicCancel")
+        }
+        clearTextStickerSuggestion()
         super.onDetachedFromWindow()
+        if (stripArbiter.active() && ::listener.isInitialized) listener.onAiAction("Cerrar")
         dismissMoreSuggestionsPanel()
     }
 
@@ -314,6 +526,38 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     override fun dispatchPopulateAccessibilityEvent(event: AccessibilityEvent): Boolean {
         // Don't populate accessibility event with suggested words and voice key.
+        return true
+    }
+
+    // The mic can disappear when the status strip changes. Keep its gesture on the parent.
+    private var holdingMic = false
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && ::listener.isInitialized &&
+            helium314.keyboard.latin.ai.AiSettingsActivity.dictationEnabled(context)) {
+            val origin = IntArray(2)
+            val hit = listOf(pinnedKeys, toolbar).any { row ->
+                val mic = row.findViewWithTag<View>(ToolbarKey.VOICE)
+                if (mic == null || !mic.isShown) false else {
+                    mic.getLocationOnScreen(origin)
+                    event.rawX.toInt() - origin[0] in 0 until mic.width &&
+                        event.rawY.toInt() - origin[1] in 0 until mic.height
+                }
+            }
+            if (hit) {
+                holdingMic = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+                listener.onAiAction("MicDown")
+                return true
+            }
+        }
+        if (!holdingMic) return super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+            event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            holdingMic = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+            listener.onAiAction(if (event.actionMasked == MotionEvent.ACTION_UP &&
+                event.eventTime - event.downTime >= 300L) "MicUp" else "MicCancel")
+        }
         return true
     }
 
@@ -330,12 +574,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     override fun onClick(view: View) {
         val tag = view.tag
+        if (isAiAccess(view)) {
+            listener.onAiAction("IA")
+            return
+        }
         if (tag is ToolbarKey) {
             onClickToolbarKey(view) { listener.onCodeInput(it, Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false) }
             return
         }
         AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
         if (view === toolbarExpandKey) {
+            if (stripArbiter.active()) { listener.onAiAction("Cerrar"); return }
             setToolbarVisibility(toolbarContainer.visibility != VISIBLE)
         }
 
@@ -350,6 +599,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     override fun onLongClick(view: View): Boolean {
+        if (isAiAccess(view)) {
+            listener.onCodeInput(KeyCode.CLIPBOARD, Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false)
+            return true
+        }
         if (view.tag is ToolbarKey) {
             onLongClickToolbarKey(view)
             return true
@@ -481,6 +734,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     private fun clear() {
+        clearTextStickerSuggestion()
         suggestionsStrip.removeAllViews()
         if (DEBUG_SUGGESTIONS) removeAllDebugInfoViews()
         if (!toolbarContainer.isVisible)
@@ -545,10 +799,18 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         view.setOnLongClickListener(this)
         (view.layoutParams as LinearLayout.LayoutParams).weight = 1f
         colors.setColor(view, ColorType.TOOL_BAR_KEY)
-        colors.setBackground(view, ColorType.STRIP_BACKGROUND)
+        view.setBackgroundColor(Color.TRANSPARENT)
+        // Scale the icon without shrinking its touch target.
+        view.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        val inset = (5 * resources.displayMetrics.density).toInt()
+        view.setPadding(inset, inset, inset, inset)
     }
 
     companion object {
+        // The arrow drawable is installed later by updateKeys. Tint the view itself.
+        internal fun tintExpandButton(button: ImageButton, colors: Colors) {
+            button.setColorFilter(colors.get(ColorType.TOOL_BAR_KEY))
+        }
         @JvmField
         var DEBUG_SUGGESTIONS = false
         private const val DEBUG_INFO_TEXT_SIZE_IN_DIP = 6.5f

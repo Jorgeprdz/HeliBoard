@@ -106,6 +106,18 @@ public final class InputView extends FrameLayout {
         return mActiveForwarder.onTouchEvent(x, y, me);
     }
 
+    @Override
+    protected boolean drawChild(android.graphics.Canvas canvas, View child, long drawingTime) {
+        if (child.getBackground() instanceof GlassPanelDrawable glass && child.isShown()) {
+            int save = canvas.save();
+            canvas.translate(child.getLeft() - getScrollX(), child.getTop() - getScrollY());
+            canvas.concat(child.getMatrix());
+            glass.drawShadow(canvas);
+            canvas.restoreToCount(save);
+        }
+        return super.drawChild(canvas, child, drawingTime);
+    }
+
     private Unit onNextLayout(View v) {
         final View keyboardPanel = findViewById(R.id.main_keyboard_frame);
         Settings.getValues().mColors.setBackground(keyboardPanel, ColorType.MAIN_BACKGROUND);

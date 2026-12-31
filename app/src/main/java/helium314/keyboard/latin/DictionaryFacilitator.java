@@ -7,7 +7,6 @@
 package helium314.keyboard.latin;
 
 import android.content.Context;
-import android.util.LruCache;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -43,12 +42,6 @@ public interface DictionaryFacilitator {
             Dictionary.TYPE_APPS,
             Dictionary.TYPE_USER_HISTORY,
             Dictionary.TYPE_USER};
-
-    /** The facilitator will put words into the cache whenever it decodes them. */
-    void setValidSpellingWordReadCache(final LruCache<String, Boolean> cache);
-
-    /** The facilitator will get words from the cache whenever it needs to check their spelling. */
-    void setValidSpellingWordWriteCache(final LruCache<String, Boolean> cache);
 
     /**
      * Returns whether this facilitator is exactly for this locale.
@@ -138,7 +131,18 @@ public interface DictionaryFacilitator {
             final SettingsValuesForSuggestion settingsValuesForSuggestion, final int sessionId,
             final int inputStyle);
 
+    /** Immutable identity changes when active locale/main dictionary is replaced. */
+    default Object getGestureDictionaryIdentity() { return this; }
+
+    /** Worker-only, public main dictionary words; never contacts, apps or user history. */
+    default java.util.List<helium314.keyboard.latin.ai.local.LocalGestureDecoder.Word> getGestureWords(int limit) {
+        return java.util.Collections.emptyList();
+    }
+
     boolean isValidSpellingWord(final String word);
+
+    /** Worker-only veto for explicit user words, contacts and application names. Unknown implementations abstain. */
+    default boolean isPersonalSpellingWord(final String word) { return true; }
 
     boolean isValidSuggestionWord(final String word);
 

@@ -1,0 +1,21 @@
+# Tactic Keyboard · Aviso de privacidad para revisión
+Borrador para venta directa. Falta identificar al responsable, contacto y procedimiento de solicitudes antes de publicar. No constituye certificación jurídica.
+
+## Español
+La escritura convencional funciona sin clave. El diccionario personal, las preferencias y el aprendizaje opcional están en el teléfono. Los contactos requieren permiso. El portapapeles puede contener información privada. Desactiva el historial si compartes tu equipo.
+
+Al permitir acciones manuales, el proveedor seleccionado recibe el texto elegido para la tarea. La revisión automática puede enviar fragmentos durante las pausas sin otra confirmación. El dictado inteligente envía el audio, las pistas de vocabulario y, al editar, el borrador. Groq procesa transcripción y limpieza en dos pasos. Gemini usa el modelo configurado. Comprobar conexión envía una frase sintética. El teclado intenta excluir campos protegidos. Evita dictar datos sensibles. La clasificación de campos depende también de cada aplicación.
+
+Elige Local para evitar envíos de IA. Otros servicios opcionales usan Internet independientemente. Las consultas de GIF y stickers se envían a GIPHY, sus servidores entregan imágenes. ML Kit descarga modelos de escritura manual. La descarga de modelos locales contacta al alojamiento del modelo. El respaldo opcional de aprendizaje usa Google Drive con autorización. Los servicios en línea pueden recibir la dirección IP y metadatos de conexión. La retención externa depende de los términos, la región y el tipo de cuenta. No se garantiza eliminación remota al borrar datos locales.
+
+Puedes desactivar cada permiso en Asistente IA y revocar micrófono y contactos en Android. En las opciones avanzadas de cada proveedor elimina su clave. Borra aprendizaje desde Privacidad de la asistencia, revisa por separado diccionario y portapapeles. Gestiona respaldos locales desde Privacidad y datos. Conserva la contraseña de cualquier copia cifrada y gestiona también las copias de Drive. Las claves no se incluyen en el paquete de fuentes. Contacta a cada proveedor para sus procedimientos de acceso y eliminación.
+
+## English
+Basic typing needs no API key. Preferences, dictionaries, clipboard history and optional learning are local. Contacts and microphone require permission. Manual tools send selected text to the chosen provider. Automatic review can send excerpts during pauses. Smart dictation sends recorded audio, vocabulary hints and, for edits, a draft. Groq separates recognition and cleanup. Gemini uses the selected model. The connection check uses synthetic text. Protected fields depend partly on how the host app labels them. Avoid sensitive data.
+
+Local mode disables cloud AI. GIF and sticker searches use GIPHY. Handwriting and optional writing models may require downloads. Encrypted learning backups use Google Drive if authorized. Remote services may receive network metadata. Retention depends on provider terms, account and location. Disable optional features, revoke Android permissions, remove each provider key in advanced settings and clear learning, clipboard and personal dictionaries separately. Export settings from Privacy and data. Manage remote copies and deletion requests separately with each provider.
+
+## Verificación de términos
+- [Groq, tratamiento de datos](https://console.groq.com/docs/your-data). Revisar excepciones a la retención y condiciones de cuenta.
+- [Gemini, términos](https://ai.google.dev/gemini-api/terms). Revisar el tratamiento en planes sin pago antes de habilitarlos.
+- [GIPHY, claves de producción](https://developers.giphy.com/docs/api/quick-start-guide/).

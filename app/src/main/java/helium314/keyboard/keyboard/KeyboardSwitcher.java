@@ -35,6 +35,7 @@ import androidx.annotation.Nullable;
 import helium314.keyboard.event.Event;
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView;
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView;
+import helium314.keyboard.keyboard.internal.KeyboardIconsSet;
 import helium314.keyboard.keyboard.internal.KeyboardState;
 import helium314.keyboard.keyboard.internal.LayoutDirective;
 import helium314.keyboard.keyboard.internal.ShiftMode;
@@ -58,7 +59,6 @@ import helium314.keyboard.latin.utils.LanguageOnSpacebarUtils;
 import helium314.keyboard.latin.utils.Log;
 import helium314.keyboard.latin.utils.RecapitalizeMode;
 import helium314.keyboard.latin.utils.ResourceUtils;
-import helium314.keyboard.latin.utils.ScriptUtils;
 import helium314.keyboard.latin.utils.SubtypeUtilsAdditional;
 import helium314.keyboard.latin.utils.ToolbarMode;
 
@@ -70,6 +70,11 @@ public final class KeyboardSwitcher {
     private View mMainKeyboardFrame;
     private MainKeyboardView mKeyboardView;
     private EmojiPalettesView mEmojiPalettesView;
+    private View mInternalInputPanel;
+    private int mMainFrameVisibilityBeforePanel = View.VISIBLE;
+    private int mInternalPanelNormalHeight;
+    private boolean mGifSearchTyping;
+    private View.OnLayoutChangeListener mGifNativeLayoutListener;
     private View mEmojiTabStripView;
     private LinearLayout mClipboardStripView;
     private HorizontalScrollView mClipboardStripScrollView;
@@ -92,6 +97,13 @@ public final class KeyboardSwitcher {
     private int mCurrentOrientation;
     private int mCurrentDpi;
     private boolean mThemeNeedsReload;
+    private int mR252PaletteViewReplacements;
+    private int mR252PaletteHideCalls;
+    private int mR252PaletteShowCalls;
+
+    public int getR252PaletteViewReplacements() { return mR252PaletteViewReplacements; }
+    public int getR252PaletteHideCalls() { return mR252PaletteHideCalls; }
+    public int getR252PaletteShowCalls() { return mR252PaletteShowCalls; }
 
     @SuppressLint("StaticFieldLeak") // this is a keyboard, we want to keep it alive in background
     private static final KeyboardSwitcher sInstance = new KeyboardSwitcher();
@@ -116,13 +128,24 @@ public final class KeyboardSwitcher {
     }
 
     public void updateKeyboardTheme(@NonNull Context displayContext) {
+        updateKeyboardTheme(displayContext, false);
+    }
+
+    /** Only called from onStartInputViewInternal; never by a chromatic worker. */
+    public void updateKeyboardTheme(@NonNull Context displayContext, boolean r252InputBoundary) {
+        if (r252InputBoundary && (mLatinIME.isComposingForPalette()
+                || mLatinIME.getAiInputConnection().hasSelection())) {
+            throw new IllegalStateException("R252 view rebuild during composition/selection");
+        }
         final boolean themeUpdated = updateKeyboardThemeAndContextThemeWrapper(
-                displayContext, KeyboardTheme.getKeyboardTheme(displayContext));
+                displayContext, KeyboardTheme.getKeyboardTheme(displayContext), r252InputBoundary);
         if (themeUpdated) {
             Settings settings = Settings.getInstance();
             settings.loadSettings(displayContext, settings.getCurrent().mLocale, settings.getCurrent().mInputAttributes);
-            if (mKeyboardView != null)
+            if (mKeyboardView != null) {
+                if (r252InputBoundary) mR252PaletteViewReplacements++;
                 mLatinIME.setInputView(onCreateInputView(displayContext, mIsHardwareAcceleratedDrawingEnabled));
+            }
         } else if (mCurrentInputView != null && mLatinIME.hasSuggestionStripView()
                     == (Settings.getValues().mToolbarMode == ToolbarMode.HIDDEN || mLatinIME.isEmojiSearch())) {
             mLatinIME.updateSuggestionStripView(mCurrentInputView);
@@ -130,8 +153,13 @@ public final class KeyboardSwitcher {
     }
 
     private boolean updateKeyboardThemeAndContextThemeWrapper(final Context context, final KeyboardTheme keyboardTheme) {
+        return updateKeyboardThemeAndContextThemeWrapper(context, keyboardTheme, false);
+    }
+
+    private boolean updateKeyboardThemeAndContextThemeWrapper(final Context context,
+            final KeyboardTheme keyboardTheme, final boolean r252InputBoundary) {
         final Resources res = context.getResources();
-        if (mThemeNeedsReload
+        if (r252InputBoundary || mThemeNeedsReload
                 || mThemeContext == null
                 || !keyboardTheme.equals(mKeyboardTheme)
                 || mCurrentDpi != res.getDisplayMetrics().densityDpi
@@ -145,6 +173,11 @@ public final class KeyboardSwitcher {
             mCurrentUiMode = res.getConfiguration().uiMode;
             mCurrentOrientation = res.getConfiguration().orientation;
             mCurrentDpi = res.getDisplayMetrics().densityDpi;
+            // Icon drawables are cached and may still carry tint/color state from the previous palette.
+            // Recreate them whenever the keyboard theme or dynamic colors change so icon colors follow
+            // the active palette immediately instead of waiting for an IME/process restart.
+            KeyboardIconsSet.Companion.setNeedsReload(true);
+            KeyboardIconsSet.Companion.getInstance().loadIcons(mThemeContext);
             KeyboardLayoutSet.Companion.onKeyboardThemeChanged();
             return true;
         }
@@ -184,6 +217,7 @@ public final class KeyboardSwitcher {
     }
 
     public void onHideWindow() {
+        closeInternalInputPanel();
         if (mKeyboardView != null) {
             mKeyboardView.onHideWindow();
         }
@@ -217,6 +251,117 @@ public final class KeyboardSwitcher {
         mState.onFinishSlidingInput(currentAutoCapsState, currentRecapitalizeState);
     }
 
+    /** Mount a temporary panel without changing any letter layout/theme resources. */
+    public void showInternalInputPanel(final View panel) {
+        closeInternalInputPanel();
+        mInternalInputPanel = panel;
+        mMainFrameVisibilityBeforePanel = mMainKeyboardFrame.getVisibility();
+        mKeyboardView.cancelAllOngoingEvents();
+        mSuggestionStripView.dismissMoreSuggestionsPanel();
+        mInternalPanelNormalHeight = mMainKeyboardFrame.getHeight();
+        if (mInternalPanelNormalHeight <= 0) mInternalPanelNormalHeight = mMainKeyboardFrame.getMeasuredHeight();
+        if (mInternalPanelNormalHeight <= 0) {
+            Keyboard nativeKeyboard = getKeyboard();
+            int stripHeight = mStripContainer.getHeight();
+            if (stripHeight <= 0) stripHeight = panel.getResources().getDimensionPixelSize(R.dimen.config_suggestions_strip_height);
+            mInternalPanelNormalHeight = nativeKeyboard != null ? nativeKeyboard.mOccupiedHeight + stripHeight
+                    : ResourceUtils.getDefaultKeyboardHeight(panel.getResources(), false);
+        }
+        int height = panel instanceof helium314.keyboard.keyboard.gifs.GifPanel
+                ? gifBrowseHeight(panel)
+                : Math.max(mInternalPanelNormalHeight, (int)(360 * panel.getResources().getDisplayMetrics().density));
+        android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, height, android.view.Gravity.BOTTOM);
+        if (panel instanceof helium314.keyboard.keyboard.gifs.GifPanel)
+            panel.setPadding(0, 0, 0, gifBottomInset());
+        mCurrentInputView.addView(panel, params);
+        mMainKeyboardFrame.setVisibility(View.INVISIBLE);
+        if (panel instanceof helium314.keyboard.keyboard.gifs.GifPanel) {
+            mGifNativeLayoutListener=(view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+                if(mInternalInputPanel!=panel||!mGifSearchTyping)return;
+                android.widget.FrameLayout.LayoutParams compact=(android.widget.FrameLayout.LayoutParams)panel.getLayoutParams();
+                int offset=mMainKeyboardFrame.getTop()+mStripContainer.getTop();
+                if(compact.topMargin!=offset){compact.topMargin=offset;panel.setLayoutParams(compact);}
+            };
+            mMainKeyboardFrame.addOnLayoutChangeListener(mGifNativeLayoutListener);
+        }
+        // First opening can precede layout; replace the native-dimension fallback with the measured frame.
+        mMainKeyboardFrame.post(() -> {
+            if (mInternalInputPanel == panel && panel instanceof helium314.keyboard.keyboard.gifs.GifPanel
+                    && mMainKeyboardFrame.getHeight() > 0) {
+                mInternalPanelNormalHeight = mMainKeyboardFrame.getHeight();
+                if (!mGifSearchTyping) {
+                    android.view.ViewGroup.LayoutParams measured = panel.getLayoutParams();
+                    measured.height = gifBrowseHeight(panel);
+                    panel.setLayoutParams(measured);
+                }
+            }
+        });
+    }
+
+    /** Search belongs to the GIF session while the original keyboard renders and receives touch. */
+    public void setGifSearchTyping(final View panel, final boolean typing) {
+        if (panel != mInternalInputPanel || !(panel instanceof helium314.keyboard.keyboard.gifs.GifPanel)) return;
+        mKeyboardView.cancelAllOngoingEvents();
+        boolean enteringTyping = typing && !mGifSearchTyping;
+        mGifSearchTyping = typing;
+        panel.setPadding(0, 0, 0, typing ? 0 : gifBottomInset());
+        if (enteringTyping && mState != null) mState.onResetKeyboardStateToAlphabet(0, null);
+        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) panel.getLayoutParams();
+        params.height = typing ? mStripContainer.getHeight() : gifBrowseHeight(panel);
+        if (params.height <= 0) params.height = typing
+                ? panel.getResources().getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
+                : mMainKeyboardFrame.getMeasuredHeight();
+        params.gravity = typing ? android.view.Gravity.TOP : android.view.Gravity.BOTTOM;
+        params.topMargin = typing ? mMainKeyboardFrame.getTop() + mStripContainer.getTop() : 0;
+        panel.setLayoutParams(params);
+        mMainKeyboardFrame.setVisibility(typing ? View.VISIBLE : View.INVISIBLE);
+        // Keep the overlay last so native toolbar/suggestions cannot receive query touches.
+        panel.bringToFront();
+        mCurrentInputView.requestLayout();
+        if (typing) panel.post(() -> {
+            if (mInternalInputPanel != panel || !mGifSearchTyping) return;
+            android.widget.FrameLayout.LayoutParams compact = (android.widget.FrameLayout.LayoutParams)panel.getLayoutParams();
+            int top=mMainKeyboardFrame.getTop()+mStripContainer.getTop();
+            if(compact.topMargin!=top){compact.topMargin=top;panel.setLayoutParams(compact);}
+        });
+    }
+
+    private int gifBrowseHeight(View panel) {
+        return helium314.keyboard.latin.gifs.GifPanelGeometry.browseHeight(mInternalPanelNormalHeight,
+                panel.getResources().getDisplayMetrics().heightPixels);
+    }
+
+    /** Keep media controls above the same bottom space reserved by the native letter keyboard. */
+    private int gifBottomInset() {
+        int inset = mKeyboardView == null ? 0 : mKeyboardView.getPaddingBottom();
+        Keyboard keyboard = getKeyboard();
+        if (keyboard != null) {
+            int lastKeyBottom = 0;
+            for (Key key : keyboard.getSortedKeys())
+                lastKeyBottom = Math.max(lastKeyBottom, key.getY() + key.getHeight());
+            if (lastKeyBottom > 0) inset = Math.max(inset, keyboard.mOccupiedHeight - lastKeyBottom);
+        }
+        return Math.max(0, inset);
+    }
+
+    public void closeInternalInputPanel() {
+        if (mInternalInputPanel == null) return;
+        View panel = mInternalInputPanel;
+        mInternalInputPanel = null;
+        mGifSearchTyping = false;
+        if(mGifNativeLayoutListener!=null&&mMainKeyboardFrame!=null){mMainKeyboardFrame.removeOnLayoutChangeListener(mGifNativeLayoutListener);mGifNativeLayoutListener=null;}
+        if (panel instanceof helium314.keyboard.keyboard.gifs.InternalInputPanel)
+            ((helium314.keyboard.keyboard.gifs.InternalInputPanel) panel).close();
+        if (panel.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup) panel.getParent()).removeView(panel);
+        if (panel instanceof helium314.keyboard.keyboard.gifs.GifPanel && mState != null && mLatinIME != null)
+            resetKeyboardStateToAlphabet();
+        if (mMainKeyboardFrame != null) mMainKeyboardFrame.setVisibility(mMainFrameVisibilityBeforePanel);
+    }
+
+    public View getInternalInputPanel() { return mInternalInputPanel; }
+
     public void setEmojiKeyboard() {
         mState.setLayout(LayoutDirective.Utility.EMOJI);
     }
@@ -243,7 +388,7 @@ public final class KeyboardSwitcher {
         // @see #getVisibleKeyboardView() and
         // @see LatinIME#onComputeInset(android.inputmethodservice.InputMethodService.Insets)
         mMainKeyboardFrame.setVisibility(visibility);
-        mKeyboardViewWrapper.setVisibility(Settings.getInstance().readShowToolbarOnly() ? View.GONE : View.VISIBLE);
+        mKeyboardViewWrapper.setVisibility(Settings.getInstance().readShowToolbarOnly() && toggleState == KeyboardSwitchState.OTHER ? View.GONE : View.VISIBLE);
         mEmojiPalettesView.setVisibility(View.GONE);
         mEmojiPalettesView.stopEmojiPalettes();
         mEmojiTabStripView.setVisibility(View.GONE);
@@ -279,7 +424,9 @@ public final class KeyboardSwitcher {
     }
 
     public KeyboardSwitchState getKeyboardSwitchState() {
-        boolean hidden = !isShowingEmojiPalettes() && !isShowingClipboardHistory()
+        if (mInternalInputPanel != null) return KeyboardSwitchState.OTHER;
+        boolean hidden = (getStripContainer() == null || !getStripContainer().isShown())
+                && !isShowingEmojiPalettes() && !isShowingClipboardHistory()
                 && (mKeyboardLayoutSet == null
                 || mKeyboardView == null
                 || !mKeyboardView.isShown());
@@ -299,8 +446,10 @@ public final class KeyboardSwitcher {
         KeyboardSwitchState currentState = getKeyboardSwitchState();
         Log.w(TAG, "onToggleKeyboard() : Current = " + currentState + " : Toggle = " + toggleState);
         if (currentState == toggleState) {
-            mLatinIME.stopShowingInputView();
-            mLatinIME.hideWindow();
+            if (!Settings.getInstance().readShowToolbarOnly()) {
+                mLatinIME.stopShowingInputView();
+                mLatinIME.hideWindow();
+            }
             resetKeyboardStateToAlphabet();
         } else {
             mLatinIME.startShowingInputView(true);
@@ -475,6 +624,7 @@ public final class KeyboardSwitcher {
     }
 
     public boolean isShowingPopupKeysPanel() {
+        if (mInternalInputPanel != null && !mGifSearchTyping) return false;
         if (isShowingEmojiPalettes() || isShowingClipboardHistory()) {
             return false;
         }
@@ -490,6 +640,10 @@ public final class KeyboardSwitcher {
     }
 
     public View getVisibleKeyboardView() {
+        if (mInternalInputPanel != null) {
+            if (!mGifSearchTyping) return mInternalInputPanel;
+            return isShowingEmojiPalettes() ? mEmojiPalettesView : mKeyboardView;
+        }
         if (isShowingEmojiPalettes()) {
             return mEmojiPalettesView;
         } else if (isShowingClipboardHistory()) {
@@ -499,6 +653,7 @@ public final class KeyboardSwitcher {
     }
 
     public View getWrapperView() {
+        if (mInternalInputPanel != null) return mGifSearchTyping ? mKeyboardViewWrapper : mInternalInputPanel;
         return mKeyboardViewWrapper;
     }
 
@@ -544,6 +699,7 @@ public final class KeyboardSwitcher {
         if (mKeyboardView != null) {
             mKeyboardView.closing();
         }
+        closeInternalInputPanel();
         PointerTracker.clearOldViewData();
         SharedPreferences prefs = KtxKt.prefs(displayContext);
         if (mSuggestionStripView != null)
@@ -590,13 +746,6 @@ public final class KeyboardSwitcher {
         return keyboard.mId.getElement().getCapsMode();
     }
 
-    public String getCurrentKeyboardScript() {
-        if (null == mKeyboardLayoutSet) {
-            return ScriptUtils.SCRIPT_UNKNOWN;
-        }
-        return mKeyboardLayoutSet.getScript();
-    }
-
     public void switchToSubtype(InputMethodSubtype subtype) {
         mLatinIME.switchToSubtype(subtype);
     }
@@ -615,8 +764,10 @@ public final class KeyboardSwitcher {
 
         // Hide and show IME, showing will trigger the reload.
         // Reloading while IME is shown is glitchy, and hiding / showing is so fast the user shouldn't notice.
+        mR252PaletteHideCalls++;
         mLatinIME.hideWindow();
         try {
+            mR252PaletteShowCalls++;
             mLatinIME.showWindow(true);
         } catch (IllegalStateException e) {
             // in tests isInputViewShown returns true, but showWindow throws "IllegalStateException: Window token is not set yet."
@@ -651,6 +802,8 @@ public final class KeyboardSwitcher {
 
         @Override
         public void setEmojiKeyboard() {
+            if (mKeyboardViewWrapper == null) return;
+            mKeyboardViewWrapper.setVisibility(View.VISIBLE);
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setEmojiKeyboard");
             }
@@ -671,6 +824,8 @@ public final class KeyboardSwitcher {
 
         @Override
         public void setClipboardKeyboard() {
+            if (mKeyboardViewWrapper == null) return;
+            mKeyboardViewWrapper.setVisibility(View.VISIBLE);
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setClipboardKeyboard");
             }

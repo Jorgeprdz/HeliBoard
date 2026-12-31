@@ -1,0 +1,6 @@
+<resources>
+    <string name="delete_swipe_letters">Letters</string>
+    <string name="delete_swipe_words">Words</string>
+    <string name="prefs_enable_hardware_keyboard">Physical keyboard support</string>
+    <string name="gesture_data_single_instance_per_word">Show one entry per word</string>
+</resources>

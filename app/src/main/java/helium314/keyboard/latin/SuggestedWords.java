@@ -93,6 +93,21 @@ public class SuggestedWords {
         return mSuggestedWordInfoList.size();
     }
 
+    /** Display one native emoji without changing the typed/autocorrection candidates or their scores. */
+    public SuggestedWords withVisibleEmoji() {
+        if ((mInputStyle != INPUT_STYLE_TYPING && mInputStyle != INPUT_STYLE_RECORRECTION)
+                || size() < 4 || getInfo(2).isEmoji()) return this;
+        for (int index = 3; index < size(); index++) {
+            if (!getInfo(index).isEmoji()) continue;
+            ArrayList<SuggestedWordInfo> display = new ArrayList<>(mSuggestedWordInfoList);
+            display.add(2, display.remove(index));
+            return new SuggestedWords(display, mRawSuggestions, mTypedWordInfo,
+                    mTypedWordValid, mWillAutoCorrect, mIsObsoleteSuggestions,
+                    mInputStyle, mSequenceNumber);
+        }
+        return this;
+    }
+
     /**
      * Get suggested word to show as suggestions to UI.
      *
@@ -185,7 +200,7 @@ public class SuggestedWords {
                 + " words=" + Arrays.toString(mSuggestedWordInfoList.toArray());
     }
 
-    public static ArrayList<SuggestedWordInfo> getFromApplicationSpecifiedCompletions(
+    public static SuggestedWords getFromApplicationSpecifiedCompletions(
             final CompletionInfo[] infos) {
         final ArrayList<SuggestedWordInfo> result = new ArrayList<>();
         for (final CompletionInfo info : infos) {
@@ -194,7 +209,8 @@ public class SuggestedWords {
             }
             result.add(new SuggestedWordInfo(info));
         }
-        return result;
+        return new SuggestedWords(result, null, null, false, false, false,
+                INPUT_STYLE_APPLICATION_SPECIFIED, NOT_A_SEQUENCE_NUMBER);
     }
 
     @NonNull

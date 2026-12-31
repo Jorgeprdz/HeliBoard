@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -104,6 +105,7 @@ fun ReviewScreen(
     var includeActive by rememberSaveable { mutableStateOf(false) }
     var includeBackground by rememberSaveable { mutableStateOf(true) }
     var includeExported by rememberSaveable { mutableStateOf(false) }
+    var singleInstancePerWord by rememberSaveable { mutableStateOf(false) }
     var startDate: Long? by rememberSaveable { mutableStateOf(null) }
     var endDate: Long? by rememberSaveable { mutableStateOf(null) }
     fun setAndSortWords(infos: List<GestureDataInfo>) {
@@ -124,7 +126,8 @@ fun ReviewScreen(
             if (includeActive && includeBackground) null else includeActive
         ).orEmpty()
         selected = emptyList() // unselect on filter changes
-        setAndSortWords(infos)
+        if (singleInstancePerWord) setAndSortWords(infos.distinctBy { it.targetWord })
+        else setAndSortWords(infos)
     }
     LifecycleResumeEffect(Unit) {
         reloadGestureDataInfos()
@@ -218,7 +221,7 @@ fun ReviewScreen(
         }
         @Composable fun controlColumn() {
             Column(Modifier.padding(horizontal = 12.dp)) {
-                LaunchedEffect(filter, startDate, endDate, includeExported, reverseSort, includeActive, includeBackground) {
+                LaunchedEffect(filter, startDate, endDate, includeExported, reverseSort, includeActive, includeBackground, singleInstancePerWord) {
                     reloadGestureDataInfos()
                 }
                 LaunchedEffect(reverseSort, sortByName) {
@@ -231,7 +234,9 @@ fun ReviewScreen(
                     includeBackground,
                     { includeBackground = it },
                     includeExported,
-                    { includeExported = it }
+                    { includeExported = it },
+                    singleInstancePerWord,
+                    { singleInstancePerWord = it },
                 )
                 var showDateRangePicker by remember { mutableStateOf(false) }
                 val df = DateFormat.getDateInstance(DateFormat.SHORT)
@@ -290,12 +295,17 @@ private fun GestureDataEntry(
     )
     Column(modifier
         .fillMaxWidth()
-        .background(MaterialTheme.colorScheme.background)
-        .padding(vertical = 6.dp, horizontal = 12.dp)
+        .padding(horizontal = 12.dp, vertical = 4.dp)
+        .clip(MaterialTheme.shapes.medium)
+        .background(
+            if (selected) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerLow
+        )
+        .padding(vertical = 12.dp, horizontal = 16.dp)
     ) {
         Text(
             text = gestureDataInfo.targetWord,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
         )
         val infos = listOfNotNull(
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
@@ -305,7 +315,7 @@ private fun GestureDataEntry(
         ).joinToString(", ")
         CompositionLocalProvider(
             LocalTextStyle provides MaterialTheme.typography.bodySmall,
-            LocalContentColor provides if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            LocalContentColor provides if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
         ) {
             Text(text = infos, modifier = Modifier.padding(top = 2.dp))
         }
@@ -457,6 +467,8 @@ private fun TopBar(
     setIncludeBackground: (Boolean) -> Unit,
     includeExported: Boolean,
     setIncludeExported: (Boolean) -> Unit,
+    singleInstance: Boolean,
+    setSingleInstance: (Boolean) -> Unit
 ) {
     var infoDialog by remember { mutableStateOf(false) }
     TopAppBar( // not in the scaffold, thus will not cover data column in wide screen layout
@@ -499,6 +511,13 @@ private fun TopBar(
                             Text(stringResource(R.string.gesture_data_include_shared))
                         } },
                         onClick = { showMenu = false; setIncludeExported(!includeExported) }
+                    )
+                    DropdownMenuItem(
+                        text = { Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(singleInstance, { setSingleInstance(it) })
+                            Text(stringResource(R.string.gesture_data_single_instance_per_word))
+                        } },
+                        onClick = { setSingleInstance(!singleInstance)}
                     )
                     DropdownMenuItem(
                         text = { Row(verticalAlignment = Alignment.CenterVertically) {

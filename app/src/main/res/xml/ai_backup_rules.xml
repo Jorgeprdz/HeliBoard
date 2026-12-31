@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="keyboard_ai_private.xml" />
+    <exclude domain="sharedpref" path="keyboard_ai_private_Groq.xml" />
+        <exclude domain="sharedpref" path="typing_cloud.xml" />
+        <exclude domain="device_sharedpref" path="typing_cloud.xml" />
+        <exclude domain="sharedpref" path="personal_typing_identity.xml" />
+        <exclude domain="device_sharedpref" path="personal_typing_identity.xml" />
+        <exclude domain="database" path="personal_typing_v1.db" />
+        <exclude domain="device_database" path="personal_typing_v1.db" />
+</full-backup-content>
