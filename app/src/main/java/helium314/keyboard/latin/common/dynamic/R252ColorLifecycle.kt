@@ -25,7 +25,8 @@ class R252ColorLifecycle internal constructor(
     @Synchronized
     fun refreshActivation(context: Context) {
         val userOptIn = context.prefs().getBoolean(
-            helium314.keyboard.latin.settings.Settings.PREF_R252_BY_APP_COLORS, false)
+            helium314.keyboard.latin.settings.Settings.PREF_R252_BY_APP_COLORS,
+            helium314.keyboard.latin.settings.Defaults.PREF_R252_BY_APP_COLORS)
         val debugAdbRequested = helium314.keyboard.latin.BuildConfig.DEBUG &&
             R252cDebugSwitch.requested(context)
         val requested = R252ReleaseActivationPolicy.enabled(userOptIn,
