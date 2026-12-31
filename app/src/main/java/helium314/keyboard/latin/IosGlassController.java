@@ -44,9 +44,17 @@ public final class IosGlassController {
         frost.setShape(GradientDrawable.RECTANGLE);
         // Restore the earlier, visibly translucent frost. The real blur comes from the window
         // behind this surface; the tint only keeps keys readable.
-        frost.setColor(dark
-                ? Color.argb(196, 31, 31, 33)
-                : Color.argb(202, 242, 242, 247));
+        final SharedPreferences glassPrefs = KtxKt.prefs(inputView.getContext());
+        final int surfaceAlpha = IosGlassPreferences.resolveSurfaceAlpha(glassPrefs);
+        final int gradient = IosGlassPreferences.getGradientIntensity(glassPrefs);
+        final int base = dark ? Color.rgb(31, 31, 33) : Color.rgb(242, 242, 247);
+        final int end = dark
+                ? Color.rgb(Math.max(0, 31 - gradient / 4), Math.max(0, 31 - gradient / 4), Math.max(0, 33 - gradient / 4))
+                : Color.rgb(Math.min(255, 242 + gradient / 4), Math.min(255, 242 + gradient / 4), Math.min(255, 247 + gradient / 8));
+        frost.setColors(new int[] {
+                Color.argb(surfaceAlpha, Color.red(base), Color.green(base), Color.blue(base)),
+                Color.argb(surfaceAlpha, Color.red(end), Color.green(end), Color.blue(end))
+        });
 
         final float radius = dp(inputView, PANEL_CORNER_RADIUS_DP);
         frost.setCornerRadii(new float[] {

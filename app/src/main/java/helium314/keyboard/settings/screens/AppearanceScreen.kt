@@ -212,6 +212,26 @@ fun createAppearanceSettings(context: Context) = listOf(
             description = { "${it.toInt()}%" }
         ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
+    Setting(context, IosGlassPreferences.PREF_TRANSPARENCY, R.string.ios_glass_transparency) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = IosGlassPreferences.DEFAULT_TRANSPARENCY,
+            range = 0f..100f,
+            stepSize = 1,
+            description = { "${it.toInt()}%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, IosGlassPreferences.PREF_GRADIENT_INTENSITY, R.string.ios_glass_gradient) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = IosGlassPreferences.DEFAULT_GRADIENT_INTENSITY,
+            range = 0f..100f,
+            stepSize = 1,
+            description = { "${it.toInt()}%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
     Setting(context, SettingsWithoutKey.BACKGROUND_IMAGE, R.string.customize_background_image) {
         BackgroundImagePref(it, false)
     },

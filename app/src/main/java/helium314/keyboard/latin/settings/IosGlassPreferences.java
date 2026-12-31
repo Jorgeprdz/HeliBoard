@@ -10,6 +10,10 @@ public final class IosGlassPreferences {
 
     public static final String PREF_BLUR_INTENSITY = "ios_glass_blur_intensity";
     public static final int DEFAULT_BLUR_INTENSITY = 50;
+    public static final String PREF_TRANSPARENCY = "ios_glass_transparency";
+    public static final int DEFAULT_TRANSPARENCY = 75;
+    public static final String PREF_GRADIENT_INTENSITY = "ios_glass_gradient_intensity";
+    public static final int DEFAULT_GRADIENT_INTENSITY = 29;
     private static final int MIN_BLUR_INTENSITY = 0;
     private static final int MAX_BLUR_INTENSITY = 100;
     private static final int MIN_BLUR_RADIUS_DP = 0;
@@ -22,10 +26,28 @@ public final class IosGlassPreferences {
         return Math.max(MIN_BLUR_INTENSITY, Math.min(MAX_BLUR_INTENSITY, value));
     }
 
+    public static int getTransparency(final SharedPreferences prefs) {
+        final int value = prefs.getInt(PREF_TRANSPARENCY, DEFAULT_TRANSPARENCY);
+        return Math.max(0, Math.min(100, value));
+    }
+
+    public static int getGradientIntensity(final SharedPreferences prefs) {
+        final int value = prefs.getInt(PREF_GRADIENT_INTENSITY, DEFAULT_GRADIENT_INTENSITY);
+        return Math.max(0, Math.min(100, value));
+    }
+
     /** Maps the user-facing 0..100 control to 0..160dp cross-window blur; 0% is truly off. */
     public static int resolveBlurRadiusDp(final SharedPreferences prefs) {
         final float fraction = getBlurIntensity(prefs) / 100.0f;
         return Math.round(MIN_BLUR_RADIUS_DP
                 + fraction * (MAX_BLUR_RADIUS_DP - MIN_BLUR_RADIUS_DP));
+    }
+
+    /** Maps transparency control to panel opacity: 0 is clear, 100 is solid. */
+    public static int resolveSurfaceAlpha(final SharedPreferences prefs) {
+        // Use a perceptual curve: mid/high values must look like glass, not a faint overlay.
+        // Endpoints remain exact (0% clear, 100% solid).
+        final float fraction = getTransparency(prefs) / 100.0f;
+        return Math.round(255f * (float) Math.sqrt(fraction));
     }
 }
