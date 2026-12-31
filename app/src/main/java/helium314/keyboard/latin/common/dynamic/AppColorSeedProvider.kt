@@ -148,6 +148,25 @@ internal class AppColorSeedProvider(
         cached.result
     }
 
+    /** Small bounded fallback used at the editor boundary so the first frame can be app-colored. */
+    fun loadNow(identity: AppIdentity): SeedResult? {
+        if (!synchronized(mutex) { enabled } || identity.packageName.isBlank()) return null
+        return try {
+            val stamp = lookup.stamp(identity.packageName) ?: return SeedResult.Unavailable(SeedResult.Reason.INACCESSIBLE)
+            val result = AppIconSeedExtractor.extract(lookup.icon(identity.packageName))
+            synchronized(mutex) {
+                cache[identity] = Cached(result, stamp, nowMs() + ttlMs)
+            }
+            result
+        } catch (_: PackageManager.NameNotFoundException) {
+            SeedResult.Unavailable(SeedResult.Reason.INACCESSIBLE)
+        } catch (_: SecurityException) {
+            SeedResult.Unavailable(SeedResult.Reason.INACCESSIBLE)
+        } catch (_: Exception) {
+            SeedResult.Unavailable(SeedResult.Reason.EXTRACTION_ERROR)
+        }
+    }
+
     /** Schedules PM metadata, icon rasterization and quantization away from the caller. */
     fun warmAsync(identity: AppIdentity): Boolean {
         if (identity.packageName.isBlank()) return false

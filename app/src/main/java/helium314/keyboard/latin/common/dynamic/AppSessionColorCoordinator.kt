@@ -55,7 +55,9 @@ internal class AppSessionColorCoordinator(
             current.isDark == isDark && current.origin == expectedOrigin(id)
         ) return current
 
-        val cached = if (enabled && id != null) seeds.peek(id) else null
+        val cached = if (enabled && id != null) {
+            seeds.peek(id) ?: seeds.loadNow(id)
+        } else null
         val appSeed = (cached as? SeedResult.Available)?.seed
         val fallback = if (appSeed == null) system(isDark) else null
         val origin = if (appSeed != null) SeedOrigin.BY_APP else SeedOrigin.SYSTEM_WALLPAPER
