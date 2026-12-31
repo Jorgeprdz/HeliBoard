@@ -23,6 +23,7 @@ import helium314.keyboard.latin.common.DefaultColors
 import helium314.keyboard.latin.common.DynamicColors
 import helium314.keyboard.latin.common.dynamic.DynamicSchemeType
 import helium314.keyboard.latin.common.dynamic.MonetKeyboardColors
+import helium314.keyboard.latin.common.dynamic.R252PaletteRegistry
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.ResourceUtils
@@ -52,7 +53,11 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             val name = SettingsActivity.forceTheme ?: if (night)
                 prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
             else prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS)
-            val family = LOCAL_DYNAMIC_SCHEMES[name] ?: return null
+            // The legacy "dynamic" choice is the system/tonal family.  It must
+            // still participate in the local dynamic pipeline when By App Colors
+            // is enabled; otherwise the app seed is calculated and then silently
+            // discarded by the DynamicColors implementation.
+            val family = localDynamicScheme(name) ?: return null
             // User image backgrounds need a separate contrast gate; retain prior theme.
             if (Settings.readUserBackgroundImage(context, night) != null) return null
             val style = prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) ?: return null
@@ -130,6 +135,13 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             THEME_DYNAMIC_FRUIT_SALAD to DynamicSchemeType.FRUIT_SALAD,
             THEME_DYNAMIC_CMF to DynamicSchemeType.CMF,
         )
+
+        private fun localDynamicScheme(themeName: String?): DynamicSchemeType? {
+            val normalized = themeName?.let(::normalizeThemeName) ?: return null
+            return LOCAL_DYNAMIC_SCHEMES[themeName]
+                ?: LOCAL_DYNAMIC_SCHEMES[normalized]
+                ?: if (normalized == THEME_DYNAMIC_SYSTEM) DynamicSchemeType.TONAL_SPOT else null
+        }
 
         fun getAvailableDefaultColors(prefs: SharedPreferences, isNight: Boolean) = listOfNotNull(
             if (!isNight) THEME_LIGHT else null,
@@ -215,12 +227,19 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         private fun getThemeColors(themeName: String, themeStyle: String, context: Context, prefs: SharedPreferences, isNight: Boolean): Colors {
             val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
             val backgroundImage = Settings.readUserBackgroundImage(context, isNight)
-            LOCAL_DYNAMIC_SCHEMES[themeName]?.let { schemeType ->
+            val localScheme = localDynamicScheme(themeName)
+            // Keep Android's system Monet implementation for ordinary dynamic
+            // colors. Once a session palette is bound, render the same selected
+            // family through MonetKeyboardColors so the app seed is actually used.
+            if (localScheme != null &&
+                (normalizeThemeName(themeName) != THEME_DYNAMIC_SYSTEM ||
+                    R252PaletteRegistry.current()?.palette?.family == localScheme.name)
+            ) {
                 return MonetKeyboardColors(
                     context = context,
                     themeStyle = themeStyle,
                     hasKeyBorders = hasBorders,
-                    schemeType = schemeType,
+                    schemeType = localScheme,
                     isDark = isNight,
                     backgroundImage = backgroundImage,
                 )
