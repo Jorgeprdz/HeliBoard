@@ -28,6 +28,7 @@ import helium314.keyboard.latin.utils.KtxKt;
 /** Applies the iOS-inspired adaptive frosted surface used by the Jorgeprdz HeliBoard fork. */
 public final class IosGlassController {
     private static final String PREF_VISUAL_PROFILE_V4 = "ios_glass_visual_profile_v4";
+    private static final String PREF_DYNAMIC_PALETTE_V5 = "ios_glass_dynamic_palette_v5";
 
     private IosGlassController() {}
 
@@ -110,13 +111,20 @@ public final class IosGlassController {
      */
     private static void ensureVisualProfile(final Context context) {
         final SharedPreferences prefs = KtxKt.prefs(context);
+        // Restore the per-app dynamic palette after the old Glass migration had forced
+        // light/dark colors. Glass must tint from the active app palette, never replace it.
+        if (!prefs.getBoolean(PREF_DYNAMIC_PALETTE_V5, false)) {
+            prefs.edit()
+                    .putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_DYNAMIC)
+                    .putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_DYNAMIC)
+                    .putBoolean(PREF_DYNAMIC_PALETTE_V5, true)
+                    .apply();
+        }
         if (prefs.getBoolean(PREF_VISUAL_PROFILE_V4, false)) {
             return;
         }
         prefs.edit()
                 .putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_MATERIAL)
-                .putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_LIGHT)
-                .putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_DARKER)
                 .putBoolean(Settings.PREF_THEME_DAY_NIGHT, true)
                 // Logical borders keep normal/functional/action color roles separate. The iOS
                 // drawable itself has no hard outline, so this does not reintroduce Material borders.
