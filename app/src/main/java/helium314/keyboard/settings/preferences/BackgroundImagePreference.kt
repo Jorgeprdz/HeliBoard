@@ -48,14 +48,14 @@ fun BackgroundImagePref(setting: Setting, isLandscape: Boolean) {
 private fun GlassControls() {
     // Shared across orientations. Show these once alongside the two background pickers.
     SliderPreference(
-        name = "Transparencia del fondo",
+        name = "Transparencia",
         key = IosGlassPreferences.PREF_TRANSPARENCY,
         default = IosGlassPreferences.DEFAULT_TRANSPARENCY,
         range = 0f..IosGlassPreferences.MAX_TRANSPARENCY.toFloat(), stepSize = 1,
         description = { if (it == 0) "Opaco" else "$it%" }
     ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     SliderPreference(
-        name = "Intensidad del degradado",
+        name = "Degradado",
         key = IosGlassPreferences.PREF_GRADIENT,
         default = IosGlassPreferences.DEFAULT_GRADIENT,
         range = 0f..100f, stepSize = 1,
