@@ -52,13 +52,16 @@ public final class IosGlassController {
         final int alpha = IosGlassPreferences.panelAlpha(values.getTransparency());
         final float strength = Math.min(100, Math.max(0, prefs.getInt(
                 IosGlassPreferences.PREF_GRADIENT, IosGlassPreferences.DEFAULT_GRADIENT))) / 100f;
+        // Reuse the selected scheme's primary (also the action key). It has already
+        // been resolved for the bound editor and family. Never sample another icon here.
+        final int primary = colors.get(ColorType.ACTION_KEY_BACKGROUND);
         final int accent = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
         final int middle = ColorUtils.blendARGB(base, accent, dark ? .12f : .24f);
-        final int tint = ColorUtils.blendARGB(middle, accent, strength * (dark ? .19f : .52f));
-        final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f * strength);
+        final int resting = ColorUtils.blendARGB(middle, accent, strength * (dark ? .19f : .52f));
         final int intensity = values.getBlur();
-        final GlassPanelDrawable panel = new GlassPanelDrawable(inputView.getResources().getDisplayMetrics().density,
-                tint, middle, edge, alpha, dark);
+        final float density = inputView.getResources().getDisplayMetrics().density;
+        final GlassPanelDrawable panel = new GlassPanelDrawable(density, resting, alpha,
+                dark);
         panel.setSaturation(values.getSaturation());
         panel.setBounds(0, 0, keyboardPanel.getWidth(), keyboardPanel.getHeight());
         keyboardPanel.setBackground(panel);
@@ -73,12 +76,16 @@ public final class IosGlassController {
             final boolean reduced = SamsungFrost.INSTANCE.reduced(inputView.getContext());
             final int radius = Math.round(IosGlassPreferences.blurRadiusDp(intensity)
                     * inputView.getResources().getDisplayMetrics().density);
-            final boolean previous = ime.nativeFrost;
             final boolean live = !reduced && !values.getImageMode() && SamsungFrost.INSTANCE.getAvailable();
             final boolean clear = live && intensity == 0;
             ime.nativeFrost = live && intensity > 0 &&
-                    SamsungFrost.INSTANCE.apply(keyboardPanel, radius, panel.cornerRadius());
-            if (previous && !ime.nativeFrost) SamsungFrost.INSTANCE.clear(keyboardPanel);
+                    SamsungFrost.INSTANCE.apply(ime.blurLayerFor(keyboardPanel, panel.cornerRadius()),
+                            radius, panel.cornerRadius());
+            if (!ime.nativeFrost) {
+                ime.endLiveBlur();
+            } else if (appPalette) {
+                panel.setAppTint(primary);
+            }
             FrostSession.shown(ime, ime.nativeFrost, reduced, clear);
             if (!ime.nativeFrost) {
                 if (reduced) {

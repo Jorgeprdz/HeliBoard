@@ -29,6 +29,48 @@ import kotlin.Unit;
 public final class InputView extends FrameLayout {
     boolean frostVisible;
     boolean nativeFrost;
+    private View blurLayer;
+    private View keysPanel;
+    private float blurCorner;
+
+    // One UI owns the blur view's background. Keep the palette and the keyboard
+    // beside that view in z-order, so an OEM drawable cannot replace our material.
+    View blurLayerFor(View panel, float corner) {
+        blurCorner = corner;
+        if (blurLayer == null) {
+            blurLayer = new View(getContext());
+            blurLayer.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            blurLayer.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), blurCorner);
+                }
+            });
+            blurLayer.setClipToOutline(true);
+            addView(blurLayer, 0, new FrameLayout.LayoutParams(0, 0));
+        }
+        keysPanel = panel;
+        blurLayer.setVisibility(VISIBLE);
+        positionBlur();
+        return blurLayer;
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (blurLayer != null && blurLayer.getVisibility() == VISIBLE) positionBlur();
+    }
+
+    private void positionBlur() {
+        blurLayer.layout(keysPanel.getLeft(), keysPanel.getTop(), keysPanel.getRight(), keysPanel.getBottom());
+        blurLayer.invalidateOutline();
+    }
+
+    void endLiveBlur() {
+        if (blurLayer != null && blurLayer.getVisibility() == VISIBLE) {
+            SamsungFrost.INSTANCE.clear(blurLayer);
+            blurLayer.setVisibility(INVISIBLE);
+        }
+        nativeFrost = false;
+    }
 
     void showFrost() {
         if (!isAttachedToWindow() || frostVisible) return;
@@ -40,9 +82,7 @@ public final class InputView extends FrameLayout {
     void hideFrost() {
         frostVisible = false;
         FrostSession.hidden(this);
-        View panel = findViewById(R.id.main_keyboard_frame);
-        if (panel != null && nativeFrost) SamsungFrost.INSTANCE.clear(panel);
-        nativeFrost = false;
+        endLiveBlur();
     }
 
     @Override protected void onAttachedToWindow() {
@@ -136,14 +176,15 @@ public final class InputView extends FrameLayout {
 
     @Override
     protected boolean drawChild(android.graphics.Canvas canvas, View child, long drawingTime) {
+        final boolean drawn = super.drawChild(canvas, child, drawingTime);
         if (child.getBackground() instanceof GlassPanelDrawable glass && child.isShown()) {
             int save = canvas.save();
             canvas.translate(child.getLeft() - getScrollX(), child.getTop() - getScrollY());
             canvas.concat(child.getMatrix());
-            glass.drawShadow(canvas);
+            glass.drawEdge(canvas);
             canvas.restoreToCount(save);
         }
-        return super.drawChild(canvas, child, drawingTime);
+        return drawn;
     }
 
     private Unit onNextLayout(View v) {

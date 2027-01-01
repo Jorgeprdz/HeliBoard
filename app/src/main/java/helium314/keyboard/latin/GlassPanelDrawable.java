@@ -15,23 +15,23 @@ final class GlassPanelDrawable extends Drawable {
     private final Rect frame = new Rect();
     private final RectF surface = new RectF();
     private final float density;
-    private final int[] stops;
+    private final RectF stroke = new RectF();
+    private final int tint;
+    private boolean opaque;
     private final boolean dark;
     private float radius;
 
-    GlassPanelDrawable(float density, int top, int middle, int bottom, int alpha,
-                       boolean dark) {
+    GlassPanelDrawable(float density, int color, int alpha, boolean dark) {
         this.density = density;
         this.dark = dark;
-        stops = new int[] {
-            ColorUtils.setAlphaComponent(top, alpha),
-            ColorUtils.setAlphaComponent(middle, alpha),
-            ColorUtils.setAlphaComponent(middle, alpha),
-            ColorUtils.setAlphaComponent(bottom, alpha)
-        };
+        tint = ColorUtils.setAlphaComponent(color, alpha);
+        fill.setColor(tint);
         shadow.setStyle(Paint.Style.STROKE);
         rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(Math.max(1f, density * .48f));
+        rim.setStrokeWidth(density);
+        // Only a low-alpha reflection. A stroke in the app's primary looks like
+        // a second frame and can disappear against dark content with light keys.
+        rim.setColor(Color.argb(dark ? 19 : 15, 255, 255, 255));
     }
 
     @Override protected void onBoundsChange(Rect bounds) {
@@ -41,25 +41,26 @@ final class GlassPanelDrawable extends Drawable {
         surface.set(frame);
         updateCrop();
         radius = Math.min(28f * density, Math.min(frame.width(), frame.height()) * .18f);
-        fill.setShader(new LinearGradient(0, surface.top, 0, surface.bottom, stops,
-                new float[]{0, .22f, .78f, 1}, Shader.TileMode.CLAMP));
-        rim.setShader(new LinearGradient(surface.left, surface.top, surface.right, surface.bottom,
-                new int[]{dark ? 0x66ffffff : 0xb0ffffff, 0x18ffffff, dark ? 0x3affffff : 0x33000000},
-                null, Shader.TileMode.CLAMP));
+        // A stroke straddles its path. Insetting the centre by half its width
+        // keeps a full dp inside the clip, including the screen and gesture edges.
+        stroke.set(surface);
+        stroke.inset(density / 2f, density / 2f);
     }
 
-    // The parent paints this outside the panel clip. A few feathered strokes avoid a
-    // software blur pass or a bitmap allocation each time the keyboard changes.
-    void drawShadow(Canvas canvas) {
-        if (frame.isEmpty()) return;
-        int save = canvas.save();
-        canvas.translate(0, .55f * density);
-        for (int band = 4; band > 0; band--) {
-            shadow.setStrokeWidth(band * .85f * density);
-            shadow.setColor(Color.argb((dark ? 5 : 3) * (5 - band), 8, 10, 20));
-            canvas.drawRoundRect(surface, radius, radius, shadow);
-        }
-        canvas.restoreToCount(save);
+    // Paint after the children in the parent. The IME may reach all four screen limits,
+    // so put the penumbra *inside* the perimeter instead of losing it outside the window.
+    void drawEdge(Canvas canvas) {
+        if (stroke.isEmpty()) return;
+        // Limit the shadow to a soft contact at the inside of the rim; no dark halo.
+        float spread = density * 2f;
+        float offset = density + spread / 2f;
+        shadow.setStrokeWidth(spread);
+        shadow.setColor(Color.argb(dark ? 12 : 9, 0, 0, 0));
+        float inner = Math.max(0f, radius - offset);
+        canvas.drawRoundRect(surface.left + offset, surface.top + offset,
+                surface.right - offset, surface.bottom - offset, inner, inner, shadow);
+        float corner = Math.max(0f, radius - density * .5f);
+        canvas.drawRoundRect(stroke, corner, corner, rim);
     }
 
     @Override public void getOutline(Outline outline) {
@@ -68,9 +69,18 @@ final class GlassPanelDrawable extends Drawable {
     }
     float cornerRadius() { return radius; }
 
+    // Only the panel uses this paint, above the native blur and below its children.
+    // Use the app's own primary tone, not a raw bright icon behind the suggestion labels.
+    void setAppTint(int primary) {
+        final int color = ColorUtils.blendARGB(tint | 0xff000000, primary | 0xff000000, dark ? .40f : .51f);
+        fill.setColor(ColorUtils.setAlphaComponent(color, Color.alpha(tint)));
+        invalidateSelf();
+    }
+
     void useOpaqueTint() {
-        for (int i = 0; i < stops.length; i++) stops[i] |= 0xff000000;
-        onBoundsChange(getBounds());
+        opaque = true;
+        fill.setColor(tint | 0xff000000);
+        invalidateSelf();
     }
 
     // The matrix is applied to the photo alone, not to app colors, keys or labels.
@@ -103,9 +113,12 @@ final class GlassPanelDrawable extends Drawable {
     @Override public void draw(Canvas canvas) {
         if (backdrop.getShader() != null) canvas.drawRoundRect(surface, radius, radius, backdrop);
         canvas.drawRoundRect(surface, radius, radius, fill);
-        canvas.drawRoundRect(surface, radius, radius, rim);
     }
-    @Override public void setAlpha(int alpha) { backdrop.setAlpha(alpha); fill.setAlpha(alpha); rim.setAlpha(alpha); invalidateSelf(); }
+    @Override public void setAlpha(int alpha) {
+        backdrop.setAlpha(alpha);
+        fill.setAlpha(opaque ? alpha : Math.round(alpha * Color.alpha(tint) / 255f));
+        invalidateSelf();
+    }
     @Override public void setColorFilter(ColorFilter filter) { fill.setColorFilter(filter); invalidateSelf(); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
 }
