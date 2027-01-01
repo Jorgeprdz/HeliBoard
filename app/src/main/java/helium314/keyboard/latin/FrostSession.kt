@@ -12,23 +12,26 @@ internal data class FrostValues(
     val blur: Int = Glass.DEFAULT_BLUR_INTENSITY,
     val transparency: Int = Glass.DEFAULT_TRANSPARENCY,
     val saturation: Int = Glass.DEFAULT_SATURATION,
+    val imageMode: Boolean = false,
 ) {
     fun save(prefs: SharedPreferences) {
         prefs.edit().putInt(Glass.PREF_BLUR_INTENSITY, blur)
             .putInt(Glass.PREF_TRANSPARENCY, transparency)
-            .putInt(Glass.PREF_SATURATION, saturation).apply()
+            .putInt(Glass.PREF_SATURATION, saturation)
+            .putBoolean(Glass.PREF_IMAGE_MODE, imageMode).apply()
     }
 
     companion object {
         fun read(prefs: SharedPreferences) = FrostValues(
-            Glass.getBlurIntensity(prefs), Glass.getTransparency(prefs), Glass.getSaturation(prefs)
+            Glass.getBlurIntensity(prefs), Glass.getTransparency(prefs), Glass.getSaturation(prefs),
+            prefs.getBoolean(Glass.PREF_IMAGE_MODE, false)
         )
     }
 }
 
 /** The settings screen and IME share a process. Preview the real panel, never the key content. */
 internal object FrostSession {
-    enum class Route { IDLE, SAMSUNG, IMAGE, REDUCED }
+    enum class Route { IDLE, SAMSUNG, IMAGE, REDUCED, CLEAR }
     private val current = MutableStateFlow(Route.IDLE)
     val route = current.asStateFlow()
     private var target = WeakReference<InputView>(null)
@@ -36,10 +39,11 @@ internal object FrostSession {
 
     @JvmStatic fun values(prefs: SharedPreferences) = draft ?: FrostValues.read(prefs)
 
-    @JvmStatic fun shown(view: InputView, native: Boolean, reduced: Boolean) {
+    @JvmStatic fun shown(view: InputView, native: Boolean, reduced: Boolean, clear: Boolean) {
         target = WeakReference(view)
         current.value = when {
             reduced -> Route.REDUCED
+            clear -> Route.CLEAR
             native -> Route.SAMSUNG
             else -> Route.IMAGE
         }

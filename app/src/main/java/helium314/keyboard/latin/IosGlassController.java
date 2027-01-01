@@ -74,14 +74,18 @@ public final class IosGlassController {
             final int radius = Math.round(IosGlassPreferences.blurRadiusDp(intensity)
                     * inputView.getResources().getDisplayMetrics().density);
             final boolean previous = ime.nativeFrost;
-            ime.nativeFrost = !reduced && intensity > 0 &&
+            final boolean live = !reduced && !values.getImageMode() && SamsungFrost.INSTANCE.getAvailable();
+            final boolean clear = live && intensity == 0;
+            ime.nativeFrost = live && intensity > 0 &&
                     SamsungFrost.INSTANCE.apply(keyboardPanel, radius, panel.cornerRadius());
             if (previous && !ime.nativeFrost) SamsungFrost.INSTANCE.clear(keyboardPanel);
-            FrostSession.shown(ime, ime.nativeFrost, reduced);
+            FrostSession.shown(ime, ime.nativeFrost, reduced, clear);
             if (!ime.nativeFrost) {
                 if (reduced) {
                     android.util.Log.i("TacticFrost", "route=opaque reduced=true");
                     panel.useOpaqueTint();
+                } else if (clear) {
+                    android.util.Log.i("TacticFrost", "route=clear radiusPx=0");
                 } else {
                     android.util.Log.i("TacticFrost", "route=image intensity=" + intensity);
                     FrostBackdrop.bind(inputView.getContext(), panel, night, intensity);

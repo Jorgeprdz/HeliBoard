@@ -12,6 +12,7 @@ public final class IosGlassPreferences {
     public static final int DEFAULT_BLUR_INTENSITY = 50;
     public static final String PREF_TRANSPARENCY = "ios_glass_panel_transparency";
     public static final int DEFAULT_TRANSPARENCY = 75;
+    public static final String PREF_IMAGE_MODE = "tactic_frost_image_mode";
     public static final String PREF_SATURATION = "tactic_frost_saturation";
     public static final int DEFAULT_SATURATION = 55;
     public static final String PREF_GRADIENT_INTENSITY = "ios_glass_gradient_intensity";
@@ -23,7 +24,7 @@ public final class IosGlassPreferences {
     private static final int MIN_BLUR_INTENSITY = 0;
     private static final int MAX_BLUR_INTENSITY = 100;
     private static final int MIN_BLUR_RADIUS_DP = 0;
-    private static final int MAX_BLUR_RADIUS_DP = 160;
+    private static final int MAX_BLUR_RADIUS_DP = 48;
 
     private IosGlassPreferences() {}
 
@@ -51,7 +52,7 @@ public final class IosGlassPreferences {
         return Math.round(255f * (1f - Math.max(0, Math.min(100, transparency)) / 100f));
     }
 
-    /** Maps the user-facing 0..100 control to 0..160dp Samsung blur; 0% is truly off. */
+    /** Maps the user-facing 0..100 control to 0..48dp Samsung blur; 0% is truly off. */
     public static int resolveBlurRadiusDp(final SharedPreferences prefs) {
         return blurRadiusDp(getBlurIntensity(prefs));
     }

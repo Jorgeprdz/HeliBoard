@@ -10,4 +10,7 @@
     <string name="frost_fallback">Cached image · saturation 50% keeps the original colors.</string>
     <string name="frost_reduced">Reduced transparency is active. The keyboard uses a solid tint.</string>
     <string name="frost_idle">Tap the preview field with Tactic active to see the current effect.</string>
+    <string name="frost_clear">Blur off. The app remains visible behind the keyboard.</string>
+    <string name="frost_choose_live">Use live blur</string>
+    <string name="frost_choose_image">Try the image backdrop</string>
 </resources>

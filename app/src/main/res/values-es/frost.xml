@@ -10,4 +10,7 @@
     <string name="frost_fallback">Imagen en caché · el 50 % de saturación conserva el color original.</string>
     <string name="frost_reduced">La reducción de transparencia está activa. El teclado usa un tinte sólido.</string>
     <string name="frost_idle">Toca el campo de prueba con Tactic activo para ver el efecto.</string>
+    <string name="frost_clear">Sin desenfoque. Se ve la aplicación detrás del teclado.</string>
+    <string name="frost_choose_live">Volver al efecto en vivo</string>
+    <string name="frost_choose_image">Probar el fondo de imagen</string>
 </resources>

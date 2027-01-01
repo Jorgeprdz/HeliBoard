@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import helium314.keyboard.latin.SamsungFrost
 import helium314.keyboard.latin.FrostSession
 import helium314.keyboard.latin.FrostValues
 import helium314.keyboard.latin.R
@@ -36,7 +37,8 @@ internal fun FrostControls() {
     var values by remember(prefs) { mutableStateOf(FrostValues.read(prefs)) }
     val route by FrostSession.route.collectAsState()
     val reduced = route == FrostSession.Route.REDUCED
-    val native = route == FrostSession.Route.SAMSUNG
+    val native = route == FrostSession.Route.SAMSUNG || route == FrostSession.Route.CLEAR ||
+        (route == FrostSession.Route.IDLE && SamsungFrost.available && !values.imageMode)
     fun preview(next: FrostValues) {
         if (next == values) return
         values = next
@@ -56,6 +58,7 @@ internal fun FrostControls() {
             }) { Text(stringResource(R.string.frost_reset)) }
         }
         Text(stringResource(when (route) {
+            FrostSession.Route.CLEAR -> R.string.frost_clear
             FrostSession.Route.SAMSUNG -> R.string.frost_sem
             FrostSession.Route.IMAGE -> R.string.frost_fallback
             FrostSession.Route.REDUCED -> R.string.frost_reduced
@@ -69,6 +72,14 @@ internal fun FrostControls() {
         }
         FrostSlider(R.string.frost_saturation, values.saturation, !reduced && !native, ::save) {
             preview(values.copy(saturation = it))
+        }
+        if (SamsungFrost.available && !reduced) {
+            TextButton(onClick = {
+                preview(values.copy(imageMode = !values.imageMode))
+                save()
+            }) {
+                Text(stringResource(if (values.imageMode) R.string.frost_choose_live else R.string.frost_choose_image))
+            }
         }
         // A real editor opens the IME above the running app, including Samsung's compositor.
         // Discard input: this is a preview, not an editor with persisted content.
@@ -90,7 +101,7 @@ private fun FrostSlider(label: Int, value: Int, enabled: Boolean,
     }
     Slider(
         value = value.toFloat(), onValueChange = { change(it.roundToInt()) },
-        valueRange = 0f..100f, steps = 99, enabled = enabled, onValueChangeFinished = save,
+        valueRange = 0f..100f, enabled = enabled, onValueChangeFinished = save,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = title }
     )
 }
