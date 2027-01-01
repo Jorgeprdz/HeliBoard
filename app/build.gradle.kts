@@ -18,8 +18,8 @@ android {
         minSdk = 21
         if (modernInk) minSdk = 23
         targetSdk = 37
-        versionCode = providers.environmentVariable("HELIBOARD_VERSION_CODE").map(String::toInt).getOrElse(4141)
-        versionName = providers.environmentVariable("HELIBOARD_VERSION_NAME").getOrElse("4.1-iosglass.8-ai-r242-intelligent-writing-preview")
+        versionCode = providers.environmentVariable("HELIBOARD_VERSION_CODE").map(String::toInt).getOrElse(4142)
+        versionName = providers.environmentVariable("HELIBOARD_VERSION_NAME").getOrElse("4.1-tactic-frost.1")
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
