@@ -92,6 +92,8 @@ private fun BackgroundPicker(setting: Setting, isLandscape: Boolean) {
         .setAction(Intent.ACTION_OPEN_DOCUMENT)
     Preference(
         name = setting.title,
+        description = if (helium314.keyboard.latin.FrostBackdrop.usesImage(ctx))
+            stringResource(R.string.frost_image_hint) else setting.description,
         onClick = {
             if (dayNightPref) {
                 showDayNightDialog = true
@@ -133,6 +135,7 @@ private fun BackgroundPicker(setting: Setting, isLandscape: Boolean) {
             onNeutral = {
                 getFile().delete()
                 Settings.clearCachedBackgroundImages()
+                helium314.keyboard.latin.FrostBackdrop.invalidate(ctx)
                 KeyboardSwitcher.getInstance().setThemeNeedsReload()
                 showSelectionDialog = false
             }
@@ -154,5 +157,6 @@ private fun setBackgroundImage(ctx: Context, uri: Uri, isNight: Boolean, isLands
         return false
     }
     Settings.clearCachedBackgroundImages()
+    helium314.keyboard.latin.FrostBackdrop.invalidate(ctx)
     return true
 }

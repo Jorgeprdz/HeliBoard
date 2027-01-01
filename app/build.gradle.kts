@@ -85,6 +85,13 @@ android {
             if (ownerSigning != null) signingConfig = ownerSigning
         }
 
+        create("frost") {
+            initWith(getByName("debugNoMinify"))
+            applicationIdSuffix = ".frost"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+        }
+
         androidComponents.onVariants { variant: ApplicationVariant ->
             if (variant.buildType == "debug" || variant.buildType == "r252cDebug") {
                 // got a little too big for GitHub after some dependency upgrades, so we remove the largest dictionary
@@ -176,6 +183,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    "frostImplementation"("androidx.compose.ui:ui-tooling")
     "debugNoMinifyImplementation"("androidx.compose.ui:ui-tooling")
     implementation("androidx.navigation:navigation-compose:2.9.8")
     implementation("sh.calvin.reorderable:reorderable:3.1.0") // for easier re-ordering

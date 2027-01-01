@@ -1,0 +1,3 @@
+<resources>
+    <string name="frost_image_hint">Elige una imagen para desenfocarla detrás de las teclas. Si no eliges una, Frost usa el fondo del teléfono cuando puede leerlo o el diseño incluido.</string>
+</resources>

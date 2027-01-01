@@ -69,8 +69,7 @@ fun AppearanceScreen(
         Settings.PREF_R252_BY_APP_COLORS,
         if (dayNightMode) Settings.PREF_THEME_COLORS_NIGHT else null,
         Settings.PREF_NAVBAR_COLOR,
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            IosGlassPreferences.PREF_BLUR_INTENSITY else null,
+        IosGlassPreferences.PREF_BLUR_INTENSITY,
         SettingsWithoutKey.BACKGROUND_IMAGE,
         SettingsWithoutKey.BACKGROUND_IMAGE_LANDSCAPE,
         R.string.settings_category_miscellaneous,

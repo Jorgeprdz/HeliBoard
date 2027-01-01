@@ -64,8 +64,18 @@ public final class IosGlassController {
             WindowManager manager = inputView.getContext().getSystemService(WindowManager.class);
             blurAvailable = manager != null && manager.isCrossWindowBlurEnabled();
         }
-        keyboardPanel.setBackground(new GlassPanelDrawable(inputView.getResources().getDisplayMetrics().density,
-                tint, middle, edge, alpha, dark, blurAvailable));
+        // Preserve the app hue while bringing the surface toward the day/night material.
+        final int intensity = IosGlassPreferences.getBlurIntensity(prefs);
+        final boolean frost = intensity > 0 && !blurAvailable;
+        final int neutral = dark ? Color.BLACK : Color.WHITE;
+        final float blend = intensity == 0 ? 0f : dark ? .08f : .14f;
+        final int opacity = frost ? Math.round(alpha * (.46f - .0012f * intensity)) : alpha;
+        final GlassPanelDrawable panel = new GlassPanelDrawable(inputView.getResources().getDisplayMetrics().density,
+                ColorUtils.blendARGB(tint, neutral, blend), ColorUtils.blendARGB(middle, neutral, blend),
+                ColorUtils.blendARGB(edge, neutral, blend), opacity, dark, blurAvailable || frost);
+        keyboardPanel.setBackground(panel);
+        if (frost) FrostBackdrop.bind(inputView.getContext(), panel,
+                dark && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, true), intensity);
         // Same principle used by modern BlurView integrations: clip the rendered surface to the
         // rounded background so neither children nor blur/tint spill into the transparent corners.
         keyboardPanel.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
@@ -154,7 +164,7 @@ public final class IosGlassController {
             final WindowManager.LayoutParams params = (WindowManager.LayoutParams) rawParams;
             final SharedPreferences prefs = KtxKt.prefs(inputView.getContext());
             final int blurRadiusDp = IosGlassPreferences.resolveBlurRadiusDp(prefs);
-            if (blurRadiusDp <= 0) {
+            if (blurRadiusDp <= 0 || !inputView.getContext().getSystemService(WindowManager.class).isCrossWindowBlurEnabled()) {
                 params.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
                 params.setBlurBehindRadius(0);
             } else {

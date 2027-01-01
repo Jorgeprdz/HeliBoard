@@ -7,6 +7,8 @@ import androidx.core.graphics.ColorUtils;
 
 /** A single inset outline for the strip, keys and bottom gesture area. */
 final class GlassPanelDrawable extends Drawable {
+    private final Paint backdrop = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final Matrix crop = new Matrix();
     private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,6 +45,7 @@ final class GlassPanelDrawable extends Drawable {
                 bounds.bottom - Math.round(density * 3f));
         if (frame.isEmpty()) { frame.set(bounds); }
         surface.set(frame);
+        updateCrop();
         radius = Math.min(28f * density, Math.min(frame.width(), frame.height()) * .18f);
         fill.setShader(new LinearGradient(0, surface.top, 0, surface.bottom, stops,
                 new float[]{0, .22f, .78f, 1}, Shader.TileMode.CLAMP));
@@ -69,11 +72,31 @@ final class GlassPanelDrawable extends Drawable {
         outline.setRoundRect(frame, radius);
         outline.setAlpha(0f);
     }
+    private Bitmap image;
+
+    void setBackdrop(Bitmap bitmap) {
+        image = bitmap;
+        backdrop.setShader(bitmap == null ? null :
+                new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        updateCrop();
+        invalidateSelf();
+    }
+
+    private void updateCrop() {
+        if (!(backdrop.getShader() instanceof BitmapShader shader) || surface.isEmpty()) return;
+        float scale = Math.max(surface.width() / image.getWidth(), surface.height() / image.getHeight());
+        crop.setScale(scale, scale);
+        crop.postTranslate(surface.centerX() - image.getWidth() * scale / 2f,
+                surface.centerY() - image.getHeight() * scale / 2f);
+        shader.setLocalMatrix(crop);
+    }
+
     @Override public void draw(Canvas canvas) {
+        if (backdrop.getShader() != null) canvas.drawRoundRect(surface, radius, radius, backdrop);
         canvas.drawRoundRect(surface, radius, radius, fill);
         canvas.drawRoundRect(surface, radius, radius, rim);
     }
-    @Override public void setAlpha(int alpha) { fill.setAlpha(alpha); rim.setAlpha(alpha); invalidateSelf(); }
+    @Override public void setAlpha(int alpha) { backdrop.setAlpha(alpha); fill.setAlpha(alpha); rim.setAlpha(alpha); invalidateSelf(); }
     @Override public void setColorFilter(ColorFilter filter) { fill.setColorFilter(filter); invalidateSelf(); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
 }

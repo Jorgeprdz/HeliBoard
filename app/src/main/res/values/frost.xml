@@ -1,0 +1,3 @@
+<resources>
+    <string name="frost_image_hint">Choose an image to blur behind the keys. Without one, Frost uses the wallpaper when available or its built-in design.</string>
+</resources>

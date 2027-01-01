@@ -500,6 +500,9 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     }
 
     @Nullable public static Drawable readUserBackgroundImage(final Context context, final boolean night) {
+        // Frost consumes the selected image asynchronously. Passing it to the key theme
+        // would paint it twice and disable the per-application color pipeline.
+        if (helium314.keyboard.latin.FrostBackdrop.usesImage(context)) return null;
         final boolean landscape = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         final int index = (night ? 1 : 0) + (landscape ? 2 : 0);
         if (sCachedBackgroundImages[index] != null) return sCachedBackgroundImages[index];

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clipboard_provider_authority" translatable="false">com.jorgeprdz.ioskeyboard.frost.clipprovider</string>
+    <string name="gesture_data_provider_authority" translatable="false">com.jorgeprdz.ioskeyboard.frost.provider</string>
+    <string name="english_ime_name" translatable="false">Tactic Frost</string>
+    <string name="spell_checker_service_name" translatable="false">Tactic Frost Spell Checker</string>
+    <string name="ime_settings" translatable="false">Tactic Frost Settings</string>
+</resources>
