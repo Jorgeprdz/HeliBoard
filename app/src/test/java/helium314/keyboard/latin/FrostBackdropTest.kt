@@ -13,6 +13,18 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class FrostBackdropTest {
+    @Test fun zeroBlurKeepsEveryPixel() {
+        val source = Bitmap.createBitmap(41, 23, Bitmap.Config.ARGB_8888)
+        source.setPixel(17, 11, Color.RED)
+        assertTrue(FrostBackdrop.diffuse(source, 0) === source)
+    }
+
+    @Test fun tintOpacityIsIndependentOfRadius() {
+        assertEquals(255, helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(0))
+        assertEquals(128, helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(50))
+        assertEquals(0, helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(100))
+    }
+
     @Test fun preservesUniformColorAtEveryEdge() {
         val source = Bitmap.createBitmap(73, 41, Bitmap.Config.ARGB_8888)
         source.eraseColor(0xffab5019.toInt())

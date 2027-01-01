@@ -13,7 +13,6 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import helium314.keyboard.latin.settings.Settings
-import helium314.keyboard.latin.utils.prefs
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 
@@ -26,13 +25,13 @@ internal object FrostBackdrop {
     private data class Request(val night: Boolean, val landscape: Boolean, val intensity: Int)
     private var active: Request? = null
     private var cached: Bitmap? = null
-    private var generation = 0
+    @Volatile private var generation = 0
+    // Confined to worker: all radii for an image reuse the same source.
+    private var original: Bitmap? = null
+    private var sourceKey: Request? = null
+    private var sourceEpoch = 0
+    private var epoch = 0
     private var observing = false
-
-    @JvmStatic
-    fun usesImage(context: Context): Boolean =
-        !SamsungFrost.reduced(context) && (!SamsungFrost.available ||
-            helium314.keyboard.latin.settings.IosGlassPreferences.getBlurIntensity(context.prefs()) == 0)
 
     @JvmStatic
     fun bind(context: Context, panel: GlassPanelDrawable, night: Boolean, intensity: Int) {
@@ -64,38 +63,57 @@ internal object FrostBackdrop {
             return
         }
         cached = null
-        panels.keys.forEach { it.setBackdrop(null) }
+        epoch++
+        panels.keys.toList().forEach { it.setBackdrop(null) }
         active?.let { load(context.applicationContext, it) }
     }
 
     private fun load(app: Context, request: Request) {
         val token = ++generation
+        val revision = epoch
         worker.execute {
-            val custom = Settings.getCustomBackgroundFile(app, request.night, request.landscape)
-            val portrait = Settings.getCustomBackgroundFile(app, request.night, false)
-            val file = if (custom.isFile) custom else portrait
-            val image = try {
-                if (file.isFile) decode { options -> BitmapFactory.decodeFile(file.path, options) }
-                else wallpaper(app)
-            } catch (e: Exception) {
-                Log.i("TacticFrost", "Image unavailable: " + e.javaClass.simpleName)
-                null
-            }
-            val source = image ?: run {
-                // A bundled abstract image, explicitly independent of the user's wallpaper.
-                Log.i("TacticFrost", "Using built-in Frost artwork")
-                val artwork = requireNotNull(ContextCompat.getDrawable(app, R.drawable.frost_artwork))
-                Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888).also {
-                    artwork.setBounds(0, 0, it.width, it.height)
-                    artwork.draw(Canvas(it))
+            if (token != generation) return@execute
+            val key = request.copy(intensity = 0)
+            val source = if (sourceKey == key && revision == sourceEpoch) requireNotNull(original)
+                else readSource(app, request).also {
+                    original = it
+                    sourceKey = key
+                    sourceEpoch = revision
                 }
-            }
-            val result = if (request.intensity == 0) source else diffuse(source, request.intensity)
+            if (token != generation) return@execute
+            val result = diffuse(source, request.intensity)
+            Log.d("TacticFrost", "cached blur=${request.intensity} size=${result.width}x${result.height}")
             ui.post {
                 if (token == generation) {
                     cached = result
                     panels.forEach { (panel, key) -> if (key == request) panel.setBackdrop(result) }
                 }
+            }
+        }
+    }
+
+    private fun readSource(app: Context, request: Request): Bitmap {
+        val custom = Settings.getCustomBackgroundFile(app, request.night, request.landscape)
+        val portrait = Settings.getCustomBackgroundFile(app, request.night, false)
+        val file = if (custom.isFile) custom else portrait
+        val image = try {
+            if (file.isFile) decode { options -> BitmapFactory.decodeFile(file.path, options) }
+            else wallpaper(app)
+        } catch (e: Exception) {
+            Log.i("TacticFrost", "Image unavailable: " + e.javaClass.simpleName)
+            null
+        }
+        if (image != null) {
+            Log.i("TacticFrost", if (file.isFile) "source=selected" else "source=system-image")
+            return image
+        }
+        return run {
+            // A bundled abstract image, explicitly independent of the user's wallpaper.
+            Log.i("TacticFrost", "Using built-in Frost artwork")
+            val artwork = requireNotNull(ContextCompat.getDrawable(app, R.drawable.frost_artwork))
+            Bitmap.createBitmap(768, 480, Bitmap.Config.ARGB_8888).also {
+                artwork.setBounds(0, 0, it.width, it.height)
+                artwork.draw(Canvas(it))
             }
         }
     }
@@ -121,17 +139,20 @@ internal object FrostBackdrop {
         opts.inJustDecodeBounds = true
         read(opts)
         if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+        if (opts.outWidth.toLong() > opts.outHeight.toLong() * 24 ||
+            opts.outHeight.toLong() > opts.outWidth.toLong() * 24) return null
         opts.inJustDecodeBounds = false
         opts.inSampleSize = 1
-        while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 384) opts.inSampleSize *= 2
+        while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 768) opts.inSampleSize *= 2
         return read(opts)
     }
 
     // Three separable box passes approximate a Gaussian. Only the reduced image is processed.
     internal fun diffuse(source: Bitmap, intensity: Int): Bitmap {
+        if (intensity <= 0) return source
         val w = source.width
         val h = source.height
-        val radius = (minOf(w, h) * intensity / 1500).coerceAtLeast(1)
+        val radius = (minOf(w, h) * intensity.coerceAtMost(100) / 1100).coerceAtLeast(1)
         val pixels = IntArray(w * h)
         val temp = IntArray(w * h)
         source.getPixels(pixels, 0, w, 0, 0, w, h)

@@ -58,8 +58,6 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             // is enabled; otherwise the app seed is calculated and then silently
             // discarded by the DynamicColors implementation.
             val family = localDynamicScheme(name) ?: return null
-            // User image backgrounds need a separate contrast gate; retain prior theme.
-            if (Settings.readUserBackgroundImage(context, night) != null) return null
             val style = prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) ?: return null
             val borders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
             return helium314.keyboard.latin.common.dynamic.PaletteIdentity(
@@ -226,7 +224,8 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
 
         private fun getThemeColors(themeName: String, themeStyle: String, context: Context, prefs: SharedPreferences, isNight: Boolean): Colors {
             val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
-            val backgroundImage = Settings.readUserBackgroundImage(context, isNight)
+            // Backdrops are painted once beneath the keys, never inside an app palette.
+            val backgroundImage: android.graphics.drawable.Drawable? = null
             val localScheme = localDynamicScheme(themeName)
             // Keep Android's system Monet implementation for ordinary dynamic
             // colors. Once a session palette is bound, render the same selected

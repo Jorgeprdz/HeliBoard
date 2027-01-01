@@ -12,6 +12,8 @@ public final class IosGlassPreferences {
     public static final int DEFAULT_BLUR_INTENSITY = 50;
     public static final String PREF_TRANSPARENCY = "ios_glass_panel_transparency";
     public static final int DEFAULT_TRANSPARENCY = 75;
+    public static final String PREF_SATURATION = "tactic_frost_saturation";
+    public static final int DEFAULT_SATURATION = 55;
     public static final String PREF_GRADIENT_INTENSITY = "ios_glass_gradient_intensity";
     public static final int DEFAULT_GRADIENT_INTENSITY = 29;
     // Compatibility aliases used by the Tactic glass renderer.
@@ -40,19 +42,23 @@ public final class IosGlassPreferences {
         return Math.max(0, Math.min(100, value));
     }
 
-    public static int panelAlpha(final int transparency) {
-        final int value = Math.max(0, Math.min(100, transparency));
-        return Math.round(255f * (float) Math.sqrt(value / 100.0f));
+    public static int getSaturation(final SharedPreferences prefs) {
+        return Math.max(0, Math.min(100, prefs.getInt(PREF_SATURATION, DEFAULT_SATURATION)));
     }
 
-    /** Maps the user-facing 0..100 control to 0..160dp cross-window blur; 0% is truly off. */
+    /** Only the tint responds to transparency. Background and key legends stay independent. */
+    public static int panelAlpha(final int transparency) {
+        return Math.round(255f * (1f - Math.max(0, Math.min(100, transparency)) / 100f));
+    }
+
+    /** Maps the user-facing 0..100 control to 0..160dp Samsung blur; 0% is truly off. */
     public static int resolveBlurRadiusDp(final SharedPreferences prefs) {
         final float fraction = getBlurIntensity(prefs) / 100.0f;
         return Math.round(MIN_BLUR_RADIUS_DP
                 + fraction * (MAX_BLUR_RADIUS_DP - MIN_BLUR_RADIUS_DP));
     }
 
-    /** Maps transparency control to panel opacity: 0 is clear, 100 is solid. */
+    /** Maps transparency control to panel opacity: 0 is solid, 100 is clear. */
     public static int resolveSurfaceAlpha(final SharedPreferences prefs) {
         return panelAlpha(getTransparency(prefs));
     }

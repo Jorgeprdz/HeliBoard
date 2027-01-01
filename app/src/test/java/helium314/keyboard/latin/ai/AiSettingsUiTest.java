@@ -65,6 +65,6 @@ public class AiSettingsUiTest {
   assertEquals(255,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(-1));
   assertEquals(153,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(40));
   assertEquals(64,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(75));
-  assertEquals(64,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(100));
+  assertEquals(0,helium314.keyboard.latin.settings.IosGlassPreferences.panelAlpha(100));
  }
 }

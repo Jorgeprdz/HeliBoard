@@ -20,17 +20,13 @@ final class GlassPanelDrawable extends Drawable {
     private float radius;
 
     GlassPanelDrawable(float density, int top, int middle, int bottom, int alpha,
-                       boolean dark, boolean blurAvailable) {
+                       boolean dark) {
         this.density = density;
         this.dark = dark;
-        // Keep the user's transmission at the base. Shade the legend area more when
-        // Android cannot diffuse high-frequency content behind the IME.
-        int veil = Math.round((255 - alpha) * (blurAvailable ? .06f : .35f));
-        int header = Math.round((255 - alpha) * .74f);
         stops = new int[] {
-            ColorUtils.setAlphaComponent(top, alpha + header),
-            ColorUtils.setAlphaComponent(middle, alpha + veil),
-            ColorUtils.setAlphaComponent(middle, alpha + veil),
+            ColorUtils.setAlphaComponent(top, alpha),
+            ColorUtils.setAlphaComponent(middle, alpha),
+            ColorUtils.setAlphaComponent(middle, alpha),
             ColorUtils.setAlphaComponent(bottom, alpha)
         };
         shadow.setStyle(Paint.Style.STROKE);
@@ -40,10 +36,8 @@ final class GlassPanelDrawable extends Drawable {
 
     @Override protected void onBoundsChange(Rect bounds) {
         if (bounds.isEmpty()) return;
-        int side = Math.round(density * 1.4f);
-        frame.set(bounds.left + side, bounds.top + side, bounds.right - side,
-                bounds.bottom - Math.round(density * 3f));
-        if (frame.isEmpty()) { frame.set(bounds); }
+        // SemBlurInfo and the bitmap must clip to the same physical panel.
+        frame.set(bounds);
         surface.set(frame);
         updateCrop();
         radius = Math.min(28f * density, Math.min(frame.width(), frame.height()) * .18f);
@@ -77,6 +71,14 @@ final class GlassPanelDrawable extends Drawable {
     void useOpaqueTint() {
         for (int i = 0; i < stops.length; i++) stops[i] |= 0xff000000;
         onBoundsChange(getBounds());
+    }
+
+    // The matrix is applied to the photo alone, not to app colors, keys or labels.
+    void setSaturation(int percent) {
+        ColorMatrix matrix = new ColorMatrix();
+        matrix.setSaturation(percent / 50f);
+        backdrop.setColorFilter(new ColorMatrixColorFilter(matrix));
+        invalidateSelf();
     }
 
     private Bitmap image;
