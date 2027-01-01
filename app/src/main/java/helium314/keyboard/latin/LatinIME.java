@@ -776,6 +776,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        if (mInputView instanceof InputView ime) ime.hideFrost();
         if(mTextStickerSuggestions!=null)mTextStickerSuggestions.close();
         closeInternalInputPanel();
         if (sR252bActiveInstance == this) sR252bActiveInstance = null;
@@ -1147,6 +1148,7 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onWindowShown() {
         super.onWindowShown();
+        if (mInputView instanceof InputView ime) ime.showFrost();
         if (isInputViewShown()) {
             if (mInputView != null && Settings.getValues().mIsFloatingKeyboard)
                 FloatingKeyboardUtils.setFloating(mInputView);
@@ -1157,6 +1159,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onWindowHidden() {
+        if (mInputView instanceof InputView ime) ime.hideFrost();
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
         if (mAiKeyboardAssistant != null) mAiKeyboardAssistant.onNewEditor();

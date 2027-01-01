@@ -30,12 +30,9 @@ internal object FrostBackdrop {
     private var observing = false
 
     @JvmStatic
-    fun usesImage(context: Context): Boolean {
-        if (helium314.keyboard.latin.settings.IosGlassPreferences.getBlurIntensity(
-                context.prefs()) == 0) return false
-        return Build.VERSION.SDK_INT < 31 ||
-            context.getSystemService(android.view.WindowManager::class.java)?.isCrossWindowBlurEnabled != true
-    }
+    fun usesImage(context: Context): Boolean =
+        !SamsungFrost.reduced(context) && (!SamsungFrost.available ||
+            helium314.keyboard.latin.settings.IosGlassPreferences.getBlurIntensity(context.prefs()) == 0)
 
     @JvmStatic
     fun bind(context: Context, panel: GlassPanelDrawable, night: Boolean, intensity: Int) {
@@ -80,7 +77,7 @@ internal object FrostBackdrop {
             val image = try {
                 if (file.isFile) decode { options -> BitmapFactory.decodeFile(file.path, options) }
                 else wallpaper(app)
-            } catch (e: RuntimeException) {
+            } catch (e: Exception) {
                 Log.i("TacticFrost", "Image unavailable: " + e.javaClass.simpleName)
                 null
             }
@@ -93,7 +90,7 @@ internal object FrostBackdrop {
                     artwork.draw(Canvas(it))
                 }
             }
-            val result = diffuse(source, request.intensity)
+            val result = if (request.intensity == 0) source else diffuse(source, request.intensity)
             ui.post {
                 if (token == generation) {
                     cached = result
@@ -106,7 +103,10 @@ internal object FrostBackdrop {
     private fun wallpaper(context: Context): Bitmap? {
         if (Build.VERSION.SDK_INT < 24) return null
         val manager = WallpaperManager.getInstance(context)
-        if (manager.wallpaperInfo != null) return null
+        if (manager.wallpaperInfo != null) {
+            Log.i("TacticFrost", "image=live-wallpaper skipped")
+            return null
+        }
         val flag = WallpaperManager.FLAG_SYSTEM
         val id = manager.getWallpaperId(flag)
         if (id <= 0) return null

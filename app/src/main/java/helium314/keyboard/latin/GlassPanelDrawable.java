@@ -72,6 +72,13 @@ final class GlassPanelDrawable extends Drawable {
         outline.setRoundRect(frame, radius);
         outline.setAlpha(0f);
     }
+    float cornerRadius() { return radius; }
+
+    void useOpaqueTint() {
+        for (int i = 0; i < stops.length; i++) stops[i] |= 0xff000000;
+        onBoundsChange(getBounds());
+    }
+
     private Bitmap image;
 
     void setBackdrop(Bitmap bitmap) {

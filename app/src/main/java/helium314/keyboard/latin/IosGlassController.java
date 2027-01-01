@@ -8,12 +8,9 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.os.Build;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
-import android.view.WindowManager;
 
 import androidx.core.graphics.ColorUtils;
 
@@ -59,30 +56,38 @@ public final class IosGlassController {
         final int middle = ColorUtils.blendARGB(base, accent, dark ? .04f : .31f);
         final int tint = ColorUtils.blendARGB(middle, accent, strength * (dark ? .19f : .52f));
         final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f * strength);
-        boolean blurAvailable = false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && IosGlassPreferences.resolveBlurRadiusDp(prefs) > 0) {
-            WindowManager manager = inputView.getContext().getSystemService(WindowManager.class);
-            blurAvailable = manager != null && manager.isCrossWindowBlurEnabled();
-        }
-        // Preserve the app hue while bringing the surface toward the day/night material.
         final int intensity = IosGlassPreferences.getBlurIntensity(prefs);
-        final boolean frost = intensity > 0 && !blurAvailable;
         final int neutral = dark ? Color.BLACK : Color.WHITE;
-        final float blend = intensity == 0 ? 0f : dark ? .08f : .14f;
-        final int opacity = frost ? Math.round(alpha * (.46f - .0012f * intensity)) : alpha;
+        final float blend = dark ? .08f : .14f;
+        final int opacity = Math.round(alpha * .34f);
         final GlassPanelDrawable panel = new GlassPanelDrawable(inputView.getResources().getDisplayMetrics().density,
                 ColorUtils.blendARGB(tint, neutral, blend), ColorUtils.blendARGB(middle, neutral, blend),
-                ColorUtils.blendARGB(edge, neutral, blend), opacity, dark, blurAvailable || frost);
+                ColorUtils.blendARGB(edge, neutral, blend), opacity, dark, true);
+        panel.setBounds(0, 0, keyboardPanel.getWidth(), keyboardPanel.getHeight());
         keyboardPanel.setBackground(panel);
-        if (frost) FrostBackdrop.bind(inputView.getContext(), panel,
-                dark && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, true), intensity);
+
         // Same principle used by modern BlurView integrations: clip the rendered surface to the
         // rounded background so neither children nor blur/tint spill into the transparent corners.
         keyboardPanel.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
         keyboardPanel.setClipToOutline(true);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            inputView.post(() -> applyCrossWindowBlur(inputView));
+        if (inputView instanceof InputView ime && ime.frostVisible) {
+            final boolean night = dark && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, true);
+            final boolean reduced = SamsungFrost.INSTANCE.reduced(inputView.getContext());
+            final int radius = Math.round(IosGlassPreferences.resolveBlurRadiusDp(prefs)
+                    * inputView.getResources().getDisplayMetrics().density);
+            if (ime.nativeFrost) SamsungFrost.INSTANCE.clear(keyboardPanel);
+            ime.nativeFrost = !reduced && intensity > 0 &&
+                    SamsungFrost.INSTANCE.apply(keyboardPanel, radius, panel.cornerRadius());
+            if (!ime.nativeFrost) {
+                if (reduced) {
+                    android.util.Log.i("TacticFrost", "route=opaque reduced=true");
+                    panel.useOpaqueTint();
+                } else {
+                    android.util.Log.i("TacticFrost", "route=image intensity=" + intensity);
+                    FrostBackdrop.bind(inputView.getContext(), panel, night, intensity);
+                }
+            }
         }
     }
 
@@ -148,37 +153,4 @@ public final class IosGlassController {
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private static float dp(final View view, final float value) {
-        return value * view.getResources().getDisplayMetrics().density;
-    }
-
-    private static void applyCrossWindowBlur(final View inputView) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
-        try {
-            final View root = inputView.getRootView();
-            final ViewGroup.LayoutParams rawParams = root.getLayoutParams();
-            if (!(rawParams instanceof WindowManager.LayoutParams)) {
-                return;
-            }
-
-            final WindowManager.LayoutParams params = (WindowManager.LayoutParams) rawParams;
-            final SharedPreferences prefs = KtxKt.prefs(inputView.getContext());
-            final int blurRadiusDp = IosGlassPreferences.resolveBlurRadiusDp(prefs);
-            if (blurRadiusDp <= 0 || !inputView.getContext().getSystemService(WindowManager.class).isCrossWindowBlurEnabled()) {
-                params.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                params.setBlurBehindRadius(0);
-            } else {
-                params.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                params.setBlurBehindRadius(Math.round(dp(inputView, blurRadiusDp)));
-            }
-
-            final WindowManager windowManager =
-                    (WindowManager) inputView.getContext().getSystemService(Context.WINDOW_SERVICE);
-            if (windowManager != null) {
-                windowManager.updateViewLayout(root, params);
-            }
-        } catch (RuntimeException ignored) {
-            // Some OEM IME windows reject cross-window blur. The translucent frost remains usable.
-        }
-    }
 }

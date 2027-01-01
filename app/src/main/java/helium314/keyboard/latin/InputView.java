@@ -27,6 +27,33 @@ import kotlin.Unit;
 
 
 public final class InputView extends FrameLayout {
+    boolean frostVisible;
+    boolean nativeFrost;
+
+    void showFrost() {
+        if (!isAttachedToWindow() || frostVisible) return;
+        frostVisible = true;
+        View panel = findViewById(R.id.main_keyboard_frame);
+        if (panel != null && panel.isLaidOut()) IosGlassController.apply(this, panel);
+    }
+
+    void hideFrost() {
+        frostVisible = false;
+        View panel = findViewById(R.id.main_keyboard_frame);
+        if (panel != null && nativeFrost) SamsungFrost.INSTANCE.clear(panel);
+        nativeFrost = false;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (getWindowVisibility() == VISIBLE) showFrost();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        hideFrost();
+        super.onDetachedFromWindow();
+    }
+
     private final Rect mInputViewRect = new Rect();
     private MainKeyboardView mMainKeyboardView;
     private KeyboardTopPaddingForwarder mKeyboardTopPaddingForwarder;
