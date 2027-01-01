@@ -1,3 +1,13 @@
 <resources>
     <string name="frost_image_hint">Choose an image to blur behind the keys. Without one, Frost uses the wallpaper when available or its built-in design.</string>
+    <string name="frost_title">Frosted glass</string>
+    <string name="frost_blur">Blur</string>
+    <string name="frost_transparency">Transparency</string>
+    <string name="frost_saturation">Saturation</string>
+    <string name="frost_reset">Reset</string>
+    <string name="frost_preview">Tap to preview the keyboard</string>
+    <string name="frost_sem">Samsung live blur. Saturation is available only with an image.</string>
+    <string name="frost_fallback">Cached image · saturation 50% keeps the original colors.</string>
+    <string name="frost_reduced">Reduced transparency is active. The keyboard uses a solid tint.</string>
+    <string name="frost_idle">Tap the preview field with Tactic active to see the current effect.</string>
 </resources>

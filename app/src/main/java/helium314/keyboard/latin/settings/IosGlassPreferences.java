@@ -53,7 +53,11 @@ public final class IosGlassPreferences {
 
     /** Maps the user-facing 0..100 control to 0..160dp Samsung blur; 0% is truly off. */
     public static int resolveBlurRadiusDp(final SharedPreferences prefs) {
-        final float fraction = getBlurIntensity(prefs) / 100.0f;
+        return blurRadiusDp(getBlurIntensity(prefs));
+    }
+
+    public static int blurRadiusDp(final int percent) {
+        final float fraction = Math.max(0, Math.min(100, percent)) / 100.0f;
         return Math.round(MIN_BLUR_RADIUS_DP
                 + fraction * (MAX_BLUR_RADIUS_DP - MIN_BLUR_RADIUS_DP));
     }

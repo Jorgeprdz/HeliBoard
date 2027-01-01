@@ -21,7 +21,6 @@ import androidx.compose.ui.res.stringResource
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.FileUtils
-import helium314.keyboard.latin.settings.IosGlassPreferences
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.IntentUtils
@@ -37,30 +36,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun BackgroundImagePref(setting: Setting, isLandscape: Boolean) {
-    // AnimatedVisibility stacks siblings. Give each control a separate row.
-    androidx.compose.foundation.layout.Column {
-        if (!isLandscape) GlassControls()
-        BackgroundPicker(setting, isLandscape)
-    }
-}
-
-@Composable
-private fun GlassControls() {
-    // Shared across orientations. Show these once alongside the two background pickers.
-    SliderPreference(
-        name = "Transparencia",
-        key = IosGlassPreferences.PREF_TRANSPARENCY,
-        default = IosGlassPreferences.DEFAULT_TRANSPARENCY,
-        range = 0f..IosGlassPreferences.MAX_TRANSPARENCY.toFloat(), stepSize = 1,
-        description = { if (it == 0) "Opaco" else "$it%" }
-    ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    SliderPreference(
-        name = "Degradado",
-        key = IosGlassPreferences.PREF_GRADIENT,
-        default = IosGlassPreferences.DEFAULT_GRADIENT,
-        range = 0f..100f, stepSize = 1,
-        description = { if (it == 0) "Color uniforme" else "$it%" }
-    ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    BackgroundPicker(setting, isLandscape)
 }
 
 @Composable

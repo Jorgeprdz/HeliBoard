@@ -48,17 +48,18 @@ public final class IosGlassController {
                 : dark ? Color.rgb(31, 31, 33) : Color.rgb(242, 242, 247);
         // Only the backing surface is translucent. Keycaps and legends stay opaque.
         final SharedPreferences prefs = KtxKt.prefs(inputView.getContext());
-        final int alpha = IosGlassPreferences.resolveSurfaceAlpha(prefs);
+        final FrostValues values = FrostSession.values(prefs);
+        final int alpha = IosGlassPreferences.panelAlpha(values.getTransparency());
         final float strength = Math.min(100, Math.max(0, prefs.getInt(
                 IosGlassPreferences.PREF_GRADIENT, IosGlassPreferences.DEFAULT_GRADIENT))) / 100f;
         final int accent = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
         final int middle = ColorUtils.blendARGB(base, accent, dark ? .12f : .24f);
         final int tint = ColorUtils.blendARGB(middle, accent, strength * (dark ? .19f : .52f));
         final int edge = ColorUtils.blendARGB(tint, colors.get(ColorType.ACTION_KEY_BACKGROUND), .07f * strength);
-        final int intensity = IosGlassPreferences.getBlurIntensity(prefs);
+        final int intensity = values.getBlur();
         final GlassPanelDrawable panel = new GlassPanelDrawable(inputView.getResources().getDisplayMetrics().density,
                 tint, middle, edge, alpha, dark);
-        panel.setSaturation(IosGlassPreferences.getSaturation(prefs));
+        panel.setSaturation(values.getSaturation());
         panel.setBounds(0, 0, keyboardPanel.getWidth(), keyboardPanel.getHeight());
         keyboardPanel.setBackground(panel);
 
@@ -70,12 +71,13 @@ public final class IosGlassController {
         if (inputView instanceof InputView ime && ime.frostVisible) {
             final boolean night = dark && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, true);
             final boolean reduced = SamsungFrost.INSTANCE.reduced(inputView.getContext());
-            final int radius = Math.round(IosGlassPreferences.resolveBlurRadiusDp(prefs)
+            final int radius = Math.round(IosGlassPreferences.blurRadiusDp(intensity)
                     * inputView.getResources().getDisplayMetrics().density);
             final boolean previous = ime.nativeFrost;
             ime.nativeFrost = !reduced && intensity > 0 &&
                     SamsungFrost.INSTANCE.apply(keyboardPanel, radius, panel.cornerRadius());
             if (previous && !ime.nativeFrost) SamsungFrost.INSTANCE.clear(keyboardPanel);
+            FrostSession.shown(ime, ime.nativeFrost, reduced);
             if (!ime.nativeFrost) {
                 if (reduced) {
                     android.util.Log.i("TacticFrost", "route=opaque reduced=true");

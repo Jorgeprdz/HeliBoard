@@ -207,15 +207,8 @@ fun createAppearanceSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_NAVBAR_COLOR, R.string.theme_navbar, R.string.day_night_mode_summary) {
         SwitchPreference(it, Defaults.PREF_NAVBAR_COLOR)
     },
-    Setting(context, IosGlassPreferences.PREF_BLUR_INTENSITY, R.string.ios_glass_blur_intensity) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = IosGlassPreferences.DEFAULT_BLUR_INTENSITY,
-            range = 0f..100f,
-            stepSize = 1,
-            description = { "${it.toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    Setting(context, IosGlassPreferences.PREF_BLUR_INTENSITY, R.string.frost_title) {
+        helium314.keyboard.settings.preferences.FrostControls()
     },
     Setting(context, SettingsWithoutKey.BACKGROUND_IMAGE, R.string.customize_background_image) {
         BackgroundImagePref(it, false)

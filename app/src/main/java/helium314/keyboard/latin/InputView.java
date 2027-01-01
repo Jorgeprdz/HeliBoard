@@ -39,6 +39,7 @@ public final class InputView extends FrameLayout {
 
     void hideFrost() {
         frostVisible = false;
+        FrostSession.hidden(this);
         View panel = findViewById(R.id.main_keyboard_frame);
         if (panel != null && nativeFrost) SamsungFrost.INSTANCE.clear(panel);
         nativeFrost = false;

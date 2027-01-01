@@ -1,3 +1,13 @@
 <resources>
     <string name="frost_image_hint">Elige una imagen para desenfocarla detrás de las teclas. Si no eliges una, Frost usa el fondo del teléfono cuando puede leerlo o el diseño incluido.</string>
+    <string name="frost_title">Vidrio esmerilado</string>
+    <string name="frost_blur">Desenfoque</string>
+    <string name="frost_transparency">Transparencia</string>
+    <string name="frost_saturation">Saturación</string>
+    <string name="frost_reset">Restablecer</string>
+    <string name="frost_preview">Toca para probar el teclado</string>
+    <string name="frost_sem">Desenfoque en vivo de Samsung. La saturación solo está disponible con una imagen.</string>
+    <string name="frost_fallback">Imagen en caché · el 50 % de saturación conserva el color original.</string>
+    <string name="frost_reduced">La reducción de transparencia está activa. El teclado usa un tinte sólido.</string>
+    <string name="frost_idle">Toca el campo de prueba con Tactic activo para ver el efecto.</string>
 </resources>
